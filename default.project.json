@@ -1,0 +1,23 @@
+{
+  "name": "frostwork",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Frostwork Storage": {
+        "$path": "src/shared"
+      }
+    },
+    "ServerScriptService": {
+      "Frostwork Server": {
+        "$path": "src/server"
+      }
+    },
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "Frostwork Client": {
+          "$path": "src/client"
+        }
+      }
+    }
+  }
+}

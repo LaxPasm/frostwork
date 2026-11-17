@@ -1,0 +1,14 @@
+*.key
+secrets/
+.env*
+*.rbxl
+*.rbxlx
+*.rbxm
+*.rbxmx.lock
+sourcemap.json
+_build/
+__pycache__/
+*.pyc
+.vscode/
+.DS_Store
+Thumbs.db

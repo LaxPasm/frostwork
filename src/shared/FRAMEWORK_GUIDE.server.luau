@@ -1,0 +1,1841 @@
+	-- ============================================================================
+--  FROSTWORK GAME FRAMEWORK (FGF) v1.17.1 - ARCHITECTURE GUIDE
+-- ============================================================================
+--
+--  THIS SCRIPT DOES NOTHING. It is documentation only.
+--  It is a Script with Enabled = false, parked in ReplicatedStorage so it is
+--  visible from both the server and client halves of the tree.
+--
+--  Do NOT rename it to end in "Service" or "Controller", and do NOT convert it
+--  to a ModuleScript - the bootstrappers auto-require anything matching those
+--  suffixes and a comment-only module would land in the failed-registration
+--  warn path. (See section 2.)
+--
+-- ----------------------------------------------------------------------------
+--  CONTENTS
+-- ----------------------------------------------------------------------------
+--   1. The 30-second version
+--   2. Tree layout + where YOUR code goes
+--   3. Boot sequence (server and client)
+--   4. The Registry - lifecycle, priority, categories, Maids
+--   5. RegistryUtil - the convenience layer
+--   6. Simulations - shared predicted gameplay code
+--   7. Networking - NetworkBridge over QuickNet
+--   8. Player data - PlayerState (ProfileStore + Replica)
+--   9. Built-in services (server)
+--  10. Built-in controllers (client)
+--  11. UI stack - FrostworkGui, Roact, Iris debug suite
+--  12. The particle engine
+--  13. Packages - what matters and what is optional
+--  14. Recipes: adding a Service / Controller / Simulation / net event
+--  15. Gotchas that will cost you an hour
+--
+--
+-- ============================================================================
+--  1. THE 30-SECOND VERSION
+-- ============================================================================
+--
+--  Frostwork is a single-registry, lifecycle-driven framework. Three ideas:
+--
+--    * You write plain ModuleScripts that return a table.
+--    * If the module's NAME ends in "Service" (server) or "Controller"
+--      (client), it is discovered and registered AUTOMATICALLY. There is no
+--      manifest file, no require list, no manual wiring anywhere.
+--    * Every registered module gets its :Setup(), :Init(registry, path) and
+--      :Start() methods called in that order, sorted by a Priority number.
+--
+--  Everything else - data, networking, settings, UI, input - is a service or
+--  controller that was written against those same three rules.
+--
+--  Version stamp lives in ServerScriptService > Frostwork Server > FGFVersion
+--  (it just returns { Version = "1.12.0" } plus a changelog in comments).
+--
+--
+-- ============================================================================
+--  2. TREE LAYOUT + WHERE YOUR CODE GOES
+-- ============================================================================
+--
+--  ReplicatedStorage
+--   |- Frostwork Storage ......... shared framework code (this folder)
+--   |   |- Packages/ ............. third-party + core libraries
+--   |   |- Components/UIComponents/  Roact UI + Iris debug suite
+--   |   |- PlayerState/ .......... data layer (ProfileStore + Replica)
+--   |   |- ParticleEngine/ ....... Actor-driven GUI particle system
+--   |   |- Simulations/ .......... shared predicted gameplay modules
+--   |   |- RegistryCache/ ........ runtime bootstrap flags (do not touch)
+--   |   |- NetworkBridge ......... ALL remote events are declared here
+--   |   |- RegistryUtil .......... Get/Set helpers over the Registry
+--   |   |- InputUtil ............. sim-safe InputAction lookups
+--   |   |- MarketCatalog ......... product/gamepass id table
+--   |   |- ChronoConfig .......... Chrono settings + entity types, read by
+--   |   |                          ChronoService and ChronoController (sec. 9)
+--   |   |- AIEngineConfig ........ AI Engine settings (v1.15.0), read by every VM;
+--   |   |                          Enabled = false keeps it unloaded (sec. 9-10)
+--   |   |- NotificationPresets / NotificationStyles / ToastParticleFX
+--   |   |- UIEffects/ ............ UI Effect Kit: Visibility gate + Effects/
+--   |   |                          modules (8 effects). Driven by UIEffectController.
+--   \- GameStorage ............... <-- EMPTY SOCKET: your shared game code
+--
+--  ServerScriptService
+--   |- Frostwork Server
+--   |   |- ServerServicing ....... the server bootstrapper (a real Script)
+--   |   |- FGFVersion ............ version manifest / changelog
+--   |   |- Services/ ............. built-in framework services
+--   |   \- ServerPackages/ ....... server-only libs (RobaseWrapper: unused)
+--   \- GameServer ................ <-- EMPTY SOCKET: your game services
+--
+--  StarterPlayer > StarterPlayerScripts
+--   |- Frostwork Client
+--   |   |- ClientServicing ....... the client bootstrapper (a LocalScript)
+--   |   \- Controllers/ .......... built-in framework controllers
+--   \- GameClient ................ <-- EMPTY SOCKET: your game controllers
+--
+--  ServerStorage
+--   \- Character Converter Storage
+--
+--  ---- THE THREE EMPTY SOCKETS ----------------------------------------------
+--
+--  GameServer, GameClient and GameStorage are deliberately empty. They are
+--  where game-specific code lives so that the "Frostwork *" folders stay
+--  swappable when the framework is upgraded.
+--
+--  Crucially: the bootstrappers do NOT scan the Frostwork folders only. They
+--  scan the whole service:
+--
+--    ServerServicing scans ServerScriptService:GetDescendants()
+--    ClientServicing scans StarterPlayerScripts:GetDescendants()
+--
+--  So a ModuleScript named "ShopService" dropped anywhere inside GameServer -
+--  at any depth - is registered with zero wiring. Same for "ShopController"
+--  inside GameClient. That is the single most important usage fact here, and
+--  it is invisible from looking at the folder tree.
+--
+--
+-- ============================================================================
+--  3. BOOT SEQUENCE
+-- ============================================================================
+--
+--  ---- SERVER: Frostwork Server > ServerServicing (Script) ------------------
+--
+--   1. require Frostwork Storage > Packages > Registry
+--   2. Walk ServerScriptService:GetDescendants(); for every ModuleScript whose
+--      name matches "Service$" (or that has the attribute FW_Register = true,
+--      and not FW_Register = false): pcall(require) then
+--      Registry:Register(name, mod)
+--      - Failures are red ERRORS and never fatal; the summary line repeats
+--        which modules are missing.
+--      - Note it registers under the BARE NAME ("ShopService"), not a path.
+--        A second module with an already-used name is reported and skipped.
+--   3. Register RegistryUtil.
+--   4. Registry:RunLifecycle()
+--   5. Print the version; on a LIVE server with Scope "Testing", a red error.
+--   6. Deactivate FW_DeactivateOnStart-tagged models, destroy
+--      FW_DeleteOnStart-tagged instances (the old "Node"/"Delete" tags only warn).
+--
+--  ---- CLIENT: Frostwork Client > ClientServicing (LocalScript) -------------
+--
+--   1. require Registry
+--   2. Walk StarterPlayerScripts:GetDescendants(); every ModuleScript matching
+--      "Controller$" (same FW_Register and duplicate rules) is required and
+--      registered.
+--   3. Register RegistryUtil.
+--   4. ExpressivePrompts.Init()  <-- client only, before the lifecycle
+--   5. Registry:RunLifecycle()
+--
+--  Both print "[ServerServicing] Registered N services, M failed." If M is not
+--  0 the errors above it (red since v1.10.0) say which module and why.
+--
+--
+-- ============================================================================
+--  4. THE REGISTRY
+-- ============================================================================
+--
+--  Path:  ReplicatedStorage > Frostwork Storage > Packages > Registry
+--  It is a SINGLETON: the module ends with `return Registry.New()`, so every
+--  `require` anywhere gets the same instance. Server and client each have
+--  their own instance (separate Luau VMs) - they do not share modules.
+--
+--  ---- LIFECYCLE STAGES ------------------------------------------------------
+--
+--  RunLifecycle() runs the stages declared in Registry > Stages:
+--
+--     :Setup()                     -- no args
+--     :Init(registry, path)        -- receives the Registry + your module path
+--     :Start()                     -- no args
+--
+--  A fourth stage exists but is NOT part of RunLifecycle:
+--
+--     :Destroy()                   -- run only via Registry:DestroyAll()
+--                                  -- iterates Init'd modules in REVERSE, then
+--                                  -- flushes each module's Maid.
+--
+--  Implement only the stages you need; missing methods are skipped.
+--
+--  Convention in this codebase:
+--     Init  -> stash the registry, build instances, define state.
+--     Start -> connect events, start loops, talk to other modules.
+--  Because ALL modules finish Init before ANY module runs Start, cross-module
+--  calls belong in Start.
+--
+--  ---- LIFECYCLE HOOKS: PLAYERS AND CHARACTERS -------------------------------
+--
+--  Two OPTIONAL methods are called repeatedly at runtime, for every
+--  registered module that defines them:
+--
+--     :OnPlayerAdded(player)                 -- raw Players.PlayerAdded
+--     :OnCharacterAdded(player, character)   -- raw player.CharacterAdded
+--
+--  No connection, no GetPlayers() backfill loop, no disconnect bookkeeping
+--  at the call site. The Registry wires both once, at the end of
+--  RunLifecycle, and a player or character ALREADY present (Play Solo, hot
+--  reload) fires immediately. Priority and Category order the hooks the
+--  same way they order Start.
+--
+--  THERE IS NO DATA-READINESS GUARANTEE - this is the one thing to get
+--  right. These fire on the raw Roblox event, not on profile load. A module
+--  that reads player data waits for it with Frostwork Storage > PlayerReady
+--  (added in v1.10.0; older guides named it before it existed):
+--
+--     local PlayerReady = require(FrostworkStorage.PlayerReady)
+--     function MyService:OnPlayerAdded(player)
+--         PlayerReady.When(player, function(data)
+--             -- safe to read PlayerState here
+--         end)
+--     end
+--
+--  PlayerReady.ForEach(cb) runs for every loaded player now and later;
+--  PlayerDataService:ListenToReady(player, cb) does the same as When.
+--
+--  A write to a profile that has not loaded YIELDS for up to
+--  PlayerStateConfig.Server.DataWaitTimeout (10 s), then fails with a warning
+--  and returns false. Check PlayerState.IsPlayerDataReady first in code that
+--  must not yield.
+--  Priority orders lifecycle stages, not runtime events, so nothing
+--  guarantees your hook runs after PlayerDataService's.
+--
+--  A throwing hook is recorded through Registry:GetErrors() and the
+--  "OnError" hook exactly like a throwing Init, and never stops another
+--  module's hook from running. Registry:On also accepts "PlayerAdded" and
+--  "CharacterAdded", fired after every module's hook for that player.
+--
+--  Optional: existing Players.PlayerAdded call sites do not need to change.
+--  When one is worth retiring, delete its connect AND its GetPlayers()
+--  backfill loop - the Registry does both.
+--
+--  ---- ORDERING: Priority ----------------------------------------------------
+--
+--  Add a numeric `Priority` field to your module table.
+--
+--     HIGHER PRIORITY RUNS FIRST.  (Sort is descending - verified in
+--     Registry > Stages > Init > Functions > SortByPriority.)
+--
+--  Missing Priority is treated as 0. Ties fall back to registration order
+--  (the folder traversal), so ties are deterministic but fragile - set a
+--  Priority if order actually matters.
+--
+--  Priorities currently in use on the server:
+--
+--     200  PlayerDataService            (data must exist before anything else)
+--     190  AnalyticsService             (reads PlayerState; everything reports)
+--     150  SettingsService              (consumes data, feeds other systems)
+--     120  LeaderboardService
+--     110  LiveConfigService             (a stub; loads since 1.10.0)
+--     100  InputService, SeedSyncService, DeveloperPermissionsService
+--      90  ToolEquipService
+--      75  MarketService
+--       0  SimulationService            (last: needs InputMap to exist)
+--
+--  Client: ParticleController = 5, everything else unset (0).
+--
+--  ---- ORDERING: Category ----------------------------------------------------
+--
+--  Every module also declares `Category` ("Services", "Controllers",
+--  "Frostwork Storage"). Two uses:
+--
+--     Registry:GetByCategory("Services")  -> all modules in that bucket
+--     Registry:SetStartOrder({"A","B"})   -> drains categories in that order
+--                                            during EVERY stage; uncategorized
+--                                            modules run last.
+--
+--  SetStartOrder is not currently called anywhere, so today only Priority
+--  matters. If you do call it, Priority still sorts WITHIN each category.
+--
+--  ---- MAIDS -----------------------------------------------------------------
+--
+--  Every registered module gets a Maid automatically at registration:
+--
+--     local maid = Registry:GetMaid(self)
+--     maid:Track(SomeEvent:Connect(fn))
+--
+--  Tracked items are cleaned up on DestroyAll(). Use it for every connection
+--  you make in :Start(). (InputService, PlayerDataService, PromptController and
+--  NotificationController are all good reference implementations.)
+--
+--  ---- WHAT A MAID CAN ACTUALLY DISPOSE --------------------------------------
+--
+--  From disposeOne in Registry > Core > Maid:
+--
+--     RBXScriptConnection ....... :Disconnect()
+--     Instance .................. :Destroy() (pcall'd; a failure warns)
+--     thread .................... task.cancel()
+--     function .................. called (pcall'd; errors warn, never throw)
+--     table with :Destroy() ..... :Destroy() called
+--     table with :Disconnect() .. :Disconnect() called, if no :Destroy()
+--
+--  Anything else is ignored. Instances joined that list in v1.10.0. Before
+--  it, maid:Track(someInstance) did NOTHING - no error, no warning - so
+--  cleanup written that way against an older copy never ran.
+--
+--  Tracking a closure is still often the better shape:
+--
+--     maid:Track(function()
+--         if self._overlay then self._overlay:Destroy() end
+--     end)
+--
+--  A closure resolves the instance at CLEANUP time, so it still works when
+--  the thing was created lazily after :Track ran, or replaced since - a
+--  captured reference would be stale.
+--
+--  ---- :CleanUp() IS REPEATABLE, AND THE MAID SURVIVES IT --------------------
+--
+--     maid:CleanUp()   -- disposes everything tracked so far, in LIFO order,
+--                      -- then empties the list. The Maid stays usable.
+--
+--  So ONE Maid can serve a release-and-refill cycle - UI rows rebuilt every
+--  time a panel opens, per-model watches torn down and re-armed - instead of a
+--  fresh Maid each pass or a hand-rolled connection list. Calling it twice is
+--  safe; the second call finds nothing to do.
+--
+--  :Untrack(token) disposes ONE item early, using the number :Track returned.
+--
+--  ---- MAIDS YOU MAKE YOURSELF -----------------------------------------------
+--
+--     local Maid = require(FrostworkStorage.Packages.Maid)
+--     local maid = Maid.New()           -- .New, not .new
+--
+--  Reach for one whenever a lifetime is shorter than the module's: per-model
+--  watches, per-row UI, anything created and destroyed repeatedly while the
+--  module lives. The module Maid from GetMaid never releases until DestroyAll,
+--  so tracking a per-object connection there accumulates a dead entry per
+--  object forever.
+--
+--  A Maid you own is NOT drained by the module Maid. If you keep them in a
+--  table, track a closure that drains it:
+--
+--     maid:Track(function()
+--         for key in pairs(self._watched) do self:_unwatch(key) end
+--     end)
+--
+--  TYPE NOTE: Packages > Maid is a one-line `return require(Registry > Core >
+--  Maid)` shim, and Luau does not re-export types through that - `Maid.Maid` is
+--  not reachable by name. Annotate with `typeof(Maid.New())`.
+--
+--  ---- FULL REGISTRY API -----------------------------------------------------
+--
+--     :Register(path, module)      register a table or ModuleScript
+--     :RegisterAlias(alias, path)  "@alias/..." expands to "path/..."
+--                                  ("@game" and "@self" are reserved)
+--     :Get(target, caller?)        resolve a path / instance / module table
+--     :GetByName(name)             legacy: match by bare name; ERRORS if the
+--                                  name is ambiguous or missing
+--     :GetDescendants(path)        every module under a path
+--     :GetByCategory(category)     every module tagged with that Category
+--     :IsRegistered(path)          never throws
+--     :SetStartOrder({...})        declare category drain order
+--     :On(event, cb)               hooks: BeforeRegister, AfterRegister,
+--                                  BeforeStage, AfterStage, OnError
+--     :RunLifecycle()              Setup -> Init -> Start (the normal entry)
+--     :SetupAll() / :InitAll() / :StartAll() / :DestroyAll()
+--     :GetMaid(module)             per-module Maid
+--     :Reset()                     DestroyAll + wipe state, keep hooks
+--     :GetErrors()                 { [module] = { ErrorRecord, ... } }
+--     :Inspect()                   counts snapshot (module/category/error)
+--     :ListModules()               printable multi-line listing
+--
+--  For debugging a boot problem, `print(Registry:ListModules())` and
+--  `Registry:GetErrors()` are the two things worth knowing.
+--
+--
+-- ============================================================================
+--  5. RegistryUtil
+-- ============================================================================
+--
+--  Path: Frostwork Storage > RegistryUtil. Registered on both sides by the
+--  bootstrappers. Thin sugar over the Registry:
+--
+--     RegistryUtil:GetService("PlayerDataService")     -- server only (throws if missing)
+--     RegistryUtil:TryGetService("OptionalService")    -- server only (nil if missing, 1.17.1)
+--     RegistryUtil:GetController("MarketController")   -- client only (throws if missing)
+--     RegistryUtil:TryGetController("OptionalCtrl")    -- client only (nil if missing, 1.17.1)
+--     RegistryUtil:GetSimulation("MySimulation")       -- either side
+--     RegistryUtil:InitializeSimulations("Server"|"Client")
+--
+--  GetService returns nil on the client and GetController returns nil on the
+--  server - that side check is the whole point of them. The side is set when
+--  the module LOADS, so both work from any module's :Init or :Start whatever
+--  its Priority (verified from a Priority-500 Init on both sides).
+--
+--  Before v1.10.0 the side was set only by InitializeSimulations, which
+--  SimulationService runs LAST (Priority 0), so both returned nil, silently,
+--  during every other module's :Init. Registry:Get("ThatService") does the
+--  same job with no side check and always worked.
+--
+--  Normal Init caveat still applies: during YOUR :Init, a lower-priority
+--  module has been required but not yet Init'd. Call into it from :Start.
+--
+--
+-- ============================================================================
+--  6. SIMULATIONS
+-- ============================================================================
+--
+--  Folder: Frostwork Storage > Simulations
+--
+--  A Simulation is ONE shared module whose `Initialize()` runs on the server
+--  AND on every client. It is the framework's answer to Roblox server-authority
+--  prediction: both ends run identical code inside RunService:BindToSimulation
+--  so the engine can roll back and resimulate.
+--
+--  ---- AUTO-INIT RULES (all four must hold) ---------------------------------
+--
+--   1. The module is anywhere under Simulations (any depth since v1.10.0;
+--      it used to be direct children only). Its own helper modules must not
+--      end in "Simulation".
+--   2. Its name ends in "Simulation".
+--   3. Its table has `SimulationEnabled = true`.
+--   4. RegistryCache has no "<Context>_Bootstrapped" BoolValue yet - this
+--      guard makes initialization once-per-context per server.
+--
+--  Expected shape:
+--
+--     local Simulation = { SimulationEnabled = true }
+--     function Simulation:Initialize() end   -- called by RegistryUtil
+--     function Simulation:Shutdown()   end
+--     function Simulation:Enable()     end
+--     function Simulation:Disable()    end
+--     return Simulation
+--
+--  NO SIMULATION SHIPS in v1.10.0. SprintSimulation (and its "Sprint" input)
+--  was removed: a game with one walk speed should not have a module that
+--  rewrites Humanoid.WalkSpeed every step. Set WalkSpeed from ONE server
+--  service instead (on the server; under server authority it replicates).
+--  The folder holds only Docs, and SimulationService initializes nothing.
+--
+--  ---- RULES FOR WRITING ONE --------------------------------------------------
+--
+--  These are not optional under server authority:
+--
+--   * Read input with InputAction:GetState() inside the simulation callback.
+--     The .Pressed / .Released events DO NOT FIRE during resimulation, so they
+--     can never drive predicted state.
+--   * Store gameplay state in ATTRIBUTES on a predicted instance (e.g. the
+--     HumanoidRootPart). Plain Luau locals are NOT rolled back on
+--     misprediction.
+--   * Never yield inside BindToSimulation - no WaitForChild. Use the
+--     InputUtil "NonBlocking" / "Get*" variants.
+--   * Cache character parts and player lists outside the loop; the callback
+--     runs every simulation step.
+--   * Guard attribute writes that rarely change (every SetAttribute
+--     replicates).
+--
+--  Related: SeedSyncService publishes a throttled `SeedValue` NumberValue
+--  into ReplicatedStorage (max once per 0.15s) so both sides can share a
+--  clock/seed. (Named SeedSync before v1.10.0, it never loaded - discovery
+--  only picks up names ending in "Service".)
+--
+--
+-- ============================================================================
+--  7. NETWORKING - NetworkBridge over QuickNet
+-- ============================================================================
+--
+--  Package: Packages > QuickNet (v0.3.5) - buffer-serialized, schema-typed,
+--  tunables in its Config child (restored to v0.3.0 production values 2026-09-24)
+--  rate-limited remotes multiplexed over a single internal RemoteEvent.
+--
+--  Facade:  Frostwork Storage > NetworkBridge
+--
+--  ---- THE RULE --------------------------------------------------------------
+--
+--  Declare EVERY remote in NetworkBridge. Do not create ad-hoc RemoteEvents in
+--  services or controllers. NetworkBridge is a shared module, so both sides get
+--  the identical event table just by requiring it. (The one exception is a
+--  package's own transport: Chrono's remotes, see the end of this section.)
+--
+--  How the two sides agree (QuickNet > getEventId): the SERVER assigns each
+--  registered name the next sequential id and publishes the mapping as an
+--  ATTRIBUTE on QuickNet's internal RemoteEvent. The CLIENT looks the name up -
+--  and if the attribute is not there yet, it YIELDS on
+--  GetAttributeChangedSignal(name):Wait() until the server publishes it.
+--
+--  Consequences worth internalizing:
+--    * Names must be globally unique - QuickNet errors on a duplicate.
+--    * An event the client registers but the server never does will hang that
+--      require forever. Keeping every declaration in one shared file is what
+--      prevents this; it is a correctness rule, not a style preference.
+--    * Hard cap of 255 events per game.
+--    * Renaming an event is safe as long as it stays in the shared file, since
+--      both sides pick up the change together.
+--
+--  ---- DECLARING -------------------------------------------------------------
+--
+--     local data = QuickNet.Data
+--
+--     MyEvent    = QuickNet:register("MyEvent", data.String, data.NumberU8)
+--                            :SetRateLimit(10, 1)        -- 10 calls / second
+--     MyUnrel    = QuickNet:register("Foo", data.CFrameF32):Unreliable()
+--     MyFunction = QuickNet:register("Bar", data.Color3):Response(data.Boolean)
+--
+--  Common data types in use: String, StringLong, NumberU8, Vector3F32.
+--  StringLong is the idiom here for JSON blobs.
+--
+--  ---- USING -----------------------------------------------------------------
+--
+--  Listen through .OnServerEvent / .OnClientEvent. Since v1.10.0 the event
+--  also has side-neutral :Connect / :ConnectAsync / :Once / :Wait, so
+--  NetworkBridge.X:Connect(fn) works on either side (before, it errored).
+--
+--     -- server
+--     NetworkBridge.Notification:FireClient(player, msg, "success", 3, "gold")
+--     NetworkBridge.SomeEvent.OnServerEvent:Connect(function(player, arg) end)
+--     -- also :FireClients(list, ...) / :FireAllClients(...) /
+--     --      :FireAllExcept(player, ...)
+--
+--     -- client
+--     NetworkBridge.SomeEvent:FireServer(arg)
+--     NetworkBridge.SomeResult.OnClientEvent:Connect(function(a, b) end)
+--
+--     -- request/response (declared with :Response(...))
+--     NetworkBridge.MyFunction.OnServerInvoke = function(player, color)
+--         return true
+--     end
+--     local ok = NetworkBridge.MyFunction:InvokeServer(Color3.new(1, 0, 0))
+--
+--  Handlers given to .OnServerEvent:Connect must NOT yield (use
+--  :ConnectAsync for one that does). Live example: MarketController asks
+--  NetworkBridge.MarketOwnsGamePass:InvokeServer(passId).
+--
+--  ---- WHAT IS DECLARED TODAY ------------------------------------------------
+--
+--   Framework:  SettingsSync / SettingsSet / SettingsRequest
+--               LeaderboardSync / LeaderboardRequest
+--               Notification
+--               ToolEquip / ToolEquipState   (state sync, reworked in v1.10.0)
+--               MarketOwnsGamePass   (request/response, added in v1.10.0)
+--               AnalyticsFunnelStep
+--   Game:       declare game events below the Frostwork ones
+--               (the reference project: BatSwing, DebugAction, DebugState,
+--               ParkAction, ParkResult, UpgradeResult, TravelRequest,
+--               TravelResult, IdleReport, and for the sell window
+--               SellUiHello, SellWindowOpen, SellRequest, SellResult,
+--               SellLock).
+--
+--  24 of the 255 available slots are in use (10 framework + 14 game). The
+--  raw RemoteFunction MarketService used to create at Frostwork Storage >
+--  Market > OwnsGamePass was replaced by MarketOwnsGamePass in v1.10.0, and
+--  MarketService deletes that old folder if an older place still has it.
+--  Remotes OUTSIDE NetworkBridge (QuickNet's rate limits do not cover them):
+--    * Chrono's own (Packages > Chrono > Shared > Remotes, 8 of them,
+--      v1.11.0): only the Chrono package uses them, they carry its buffer-
+--      packed CFrames at up to 30 Hz per entity, and no game code may fire
+--      them. Since v1.16.7 the clock a client sends in ClientHeartbeat is
+--      checked on the server before it is relayed (gotcha 25).
+--    * ModelToolsActivationRequest, a RemoteEvent in ReplicatedStorage that
+--      Packages > ModelTools makes on the server. A client uses it to ask the
+--      server to activate a model the SERVER switched off. Checked and
+--      limited since v1.16.5 (gotcha 42).
+--    * GetOfflineData, a RemoteFunction under Frostwork Storage > PlayerState
+--      > Remotes. It answers nothing unless the game opts in (v1.16.5,
+--      gotcha 41).
+--  A remote of your own belongs in NetworkBridge. If you ever make a raw one,
+--  check its argument types, check who may call it, and limit each player
+--  yourself.
+--
+--  ---- SIMULATED LAG (client only, a developer tool, v1.11.0) ---------------
+--
+--  Studio's network-latency setting lags EVERY client at once. This lags ONE:
+--
+--     QuickNet:SetSimulatedLag({ LatencyMs = 250, JitterMs = 40,
+--                                LossPercent = 5 }) -> boolean
+--     QuickNet:GetSimulatedLag() -> { LatencyMs, JitterMs, LossPercent }
+--     QuickNet:GetSimulatedLagStats() -> { OutDelayed, OutDropped, InDelayed,
+--                                          InDropped, Pending, Active }
+--
+--  (QuickNet is the package, required from Frostwork Storage > Packages.)
+--  LatencyMs is the added ROUND TRIP, half on each direction; JitterMs is
+--  +/- on each half; LossPercent drops a whole batched packet (one frame's
+--  calls) in either direction. A missing field is 0; all zero or no
+--  argument switches it OFF. Clamped to 2000 / 1000 / 100. Order is
+--  preserved per direction even with jitter. Returns false (and changes
+--  nothing) on the server or for a player without the DeveloperPermissions
+--  tag or attribute; Studio always counts as a developer
+--  (QuickNet:SetStudioBypassForTests(false) turns that off, for tests
+--  only). Never saved. Off costs one boolean check per packet.
+--  Measured: 250 ms added 245-249 ms to a round trip; 50 numbered events
+--  arrived in order under 100 +/- 80 ms; ToolEquip still converged under
+--  250 ms + 10% loss. It delays QUICKNET ONLY - see gotcha 26.
+--  the reference project exposes it in the F3 menu's Net tab.
+--
+--
+-- ============================================================================
+--  8. PLAYER DATA - PlayerState
+-- ============================================================================
+--
+--  Folder: Frostwork Storage > PlayerState
+--  Stack:  ProfileStore (session-locked persistence) + Replica (replication)
+--  Docs:   https://playerstate.netlify.app
+--
+--  ---- FILES YOU EDIT --------------------------------------------------------
+--
+--   DefaultData ......... THE DATA TEMPLATE. Adding a key here adds it to every
+--                         profile (reconciled on load). Framework-owned
+--                         keys: Settings (SettingsService),
+--                         Server.Analytics.Onboarding (AnalyticsService),
+--                         Server.ProcessedReceipts (MarketService), session.
+--                         the reference project adds SchemaVersion, Cash,
+--                         Collection.Items, Upgrades, Training, Gear,
+--                         Habitats and Server.LastOnline.
+--   PlayerStateConfig ... DataStore name/scope and where Studio saves
+--                         (StudioSaves, StudioStoreSuffix, TestRunnerMarker,
+--                         StudioUsesRealData - see WHERE DATA IS SAVED),
+--                         batching, caching, leaderboard, legacy-store
+--                         migration, and the special-root lists.
+--
+--  ---- SPECIAL ROOTS ---------------------------------------------------------
+--
+--   session / _Leaderboard* (RuntimeNonPersistentRoots)
+--        replicate to clients, never save - reset on leave.
+--   Server (ServerOnlyRoots)
+--        saves normally, NEVER replicates to clients. Put anti-cheat and
+--        economy internals here.
+--   leaderstats
+--        map of display name -> data key, e.g. ["Coins"] = "Coins"; drives
+--        the top-right Roblox leaderboard automatically.
+--
+--  ---- SERVER API (require PlayerStateServer) --------------------------------
+--
+--     PlayerState.Init(player)
+--     PlayerState.Get / Set (player, key, value)
+--     PlayerState.GetPath / SetPath (player, "a.b", value)  -- DOT-STRING path
+--     PlayerState.Increment / Decrement (player, path, amount)
+--     PlayerState.SetValues / BatchSetValues / BatchUpdateValues / FlushBatch
+--     PlayerState.AddToArray / RemoveFromArray / UpdateArrayItem
+--     PlayerState.SetInDict / GetFromDict / RemoveFromDict
+--     PlayerState.OnChanged(player, path, cb)
+--     PlayerState.GetAll / GetProfile / GetReplica / IsPlayerDataReady
+--     PlayerState.SetShared / GetShared / OnSharedChanged   -- server-wide,
+--                                                              non-persistent
+--     PlayerState.GetOfflineData / SetOfflineData / WipePlayerData
+--         (server calls. PlayerStateClient.GetOfflineData(userId) asks the
+--          server through a remote and gets nil unless the game opts in:
+--          gotcha 41, v1.16.5)
+--     PlayerState.SaveData(player)
+--     PlayerState.SetMigrator(fn)   -- schema migrations (v1.12.0, see below)
+--     Signals: ProfileLoaded, BeforeSave, BeforeRelease
+--
+--  ---- HOW IT BEHAVES (all of this changed in v1.10.0) -----------------------
+--
+--   * Paths are dot-strings ("Server.Analytics.Onboarding"), and a table of
+--     keys ({"Server", "Analytics"}) works too. Set(player, "a.b", v) is
+--     treated as SetPath. (Before: a table threw, a dotted Set warned.)
+--   * A server OnChanged callback runs INSIDE the write, and Get/GetPath there
+--     already return the new value (v1.16.1: every write fills profile.Data
+--     before the replica; before, SetPath and the array/dict writes did it
+--     after, so a read-back saw the OLD value).
+--   * AutoCloneTables = true: Get/GetPath/GetFromDict return COPIES and a table
+--     you write is copied on the way in, so editing either can never change
+--     saved data behind the client's back. GetAll() still returns the LIVE
+--     table, for fast read-only scans (FossilService uses it).
+--   * A read or write before the profile loads still WAITS up to
+--     DataWaitTimeout (10 s), but warns once with the caller's traceback.
+--     Code that must not yield checks IsPlayerDataReady first, or waits with
+--     PlayerReady.When / PlayerDataService:ListenToReady.
+--   * BeforeRelease / BeforeSave hooks are AWAITED when a player leaves or the
+--     server closes (up to 5 s), and PlayerState writes inside them land in
+--     the final save even after the Player has been removed. (Before: a hook
+--     that yielded lost its writes silently.)
+--
+--  ---- WHERE DATA IS SAVED (v1.12.0) -----------------------------------------
+--
+--   Decided once at boot (PlayerStateServer), from PlayerStateConfig.DataStore:
+--     Scope "Testing" ............... mock everywhere (memory, dies with the
+--                                     server).
+--     a LIVE server ................. the real store, DataStore.Name.
+--     Studio, automated test run .... mock. The Weppy MCP harness puts
+--                                     ServerScriptService.__MCP_TestRunner
+--                                     (TestRunnerMarker) in place before anyone
+--                                     joins; tests give, spend and reload
+--                                     profiles on purpose.
+--     Studio, a developer's Play .... StudioSaves = true: a SEPARATE real store,
+--                                     Name .. StudioStoreSuffix ("..._Studio"),
+--                                     so progress carries between your own
+--                                     playtests but never touches live players,
+--                                     and an unpublished schema migration never
+--                                     reaches your live profile.
+--   StudioSaves = false sends Studio back to mock; StudioUsesRealData = true
+--   points Studio at the LIVE store (inspection only). The boot line says
+--   which: "[PlayerState] Mock data (scope ..., Studio, automated test)" or
+--   "[PlayerState] Studio playtest saves to the separate store ...". In code,
+--   PlayerState.GetProfile(player).is_mock tells mock from real.
+--   (Before v1.12.0: Studio used the live store unless Scope was "Testing".)
+--
+--  ---- SCHEMA MIGRATIONS (v1.12.0) -------------------------------------------
+--
+--   PlayerState.SetMigrator(fn), fn(data, player) -> (ok, reason?)
+--   runs on a COPY of each profile's saved data right after its session opens
+--   and BEFORE Reconcile (Reconcile would fill in new template keys first and
+--   hide how old the profile is). true = the copy replaces the data. Anything
+--   else, or an error: the stored data is left untouched, the session ends and
+--   the player is kicked, so a half-migrated profile can never be saved.
+--   Set it from a service's Init (every Init runs before PlayerDataService:Start
+--   loads anyone); nil removes it. Pattern (the reference project): DefaultData has a
+--   SchemaVersion; GameServer.DataMigrations steps a profile up one version
+--   at a time and REFUSES one newer than the server knows (saved by a newer
+--   server during an update). Adding a key with a default needs no step:
+--   Reconcile fills it in. A rename, a move or a new meaning bumps the version.
+--
+--  ---- LOST SESSIONS (fixed in v1.12.0) --------------------------------------
+--
+--   When a profile's session ends while the player is still in the server
+--   (another server stole it, a long DataStore outage), PlayerState reopens it
+--   2 s later through the same path as a join (so migrations run) and arms
+--   the new profile the same way. Before v1.12.0 only the FIRST profile was
+--   armed: a second lost session left the player on a dead profile that
+--   silently stopped saving.
+--   PlayerState.ProfileLoaded fires again for the reopened profile, so a
+--   service must handle EVERY ProfileLoaded, not one per join (gotcha 30).
+--
+--  ---- CLIENT API (require PlayerStateClient) --------------------------------
+--
+--   Read-only mirror, no player argument:
+--     PlayerState.Get(key) / GetPath / GetFromDict / GetAll
+--     PlayerState.GetShared / GetSharedPath / GetSharedAll
+--     PlayerState.OnChanged(path, cb) / OnSharedChanged
+--     PlayerState.IsReady() / IsSharedReady() / ClearCache()
+--     PlayerState.GetLeaderboard / GetLeaderboardInfo
+--
+--   PlayerStateController exposes :GetClient() as the registry-friendly handle.
+--
+--  ---- PlayerDataService -----------------------------------------------------
+--
+--  A backward-compatible SHIM (Priority 200) that calls PlayerState.Init on
+--  PlayerAdded and wraps Get/Set/Update/ListenToReady. Its own header says new
+--  code should require PlayerStateServer directly. Keep it registered - it is
+--  what actually boots the data layer.
+--
+--
+-- ============================================================================
+--  9. BUILT-IN SERVICES  (ServerScriptService > Frostwork Server > Services)
+-- ============================================================================
+--
+--  ChronoService (1000) ....... CFrame replication through the Chrono package
+--      (v1.11.0). It starts Chrono in :Init (highest Priority, so any other
+--      service can track a model from its own :Init or :Start), from
+--      Frostwork Storage > ChronoConfig, which ChronoController applies too:
+--      both sides MUST register the same entity types.
+--
+--      What Chrono does: it sends the CFrame of "entities" (a Model or a
+--      BasePart) over its own remotes at a fixed tick rate, throttled by
+--      distance, and every client draws each entity a short buffer in the
+--      past, interpolated between snapshots. Roblox still replicates the
+--      model itself (NATIVE mode); Chrono only decides where a client DRAWS
+--      its PrimaryPart. Measured on a model moving 20 studs/s: frame-to-frame
+--      steps vary by an sd of 0.03 studs, against 0.25 for the same motion
+--      replicated natively (0.7-stud jumps 30 times a second). On Steal a
+--      Fossil's real guardian (120 studs/s): 0 stalled frames with Chrono
+--      against 91 natively, mean 121.0 studs/s at the 0.15 s NPC buffer.
+--
+--      PLAYERS (ChronoConfig PLAYER_REPLICATION = "AUTOMATIC"): every
+--      character is an entity owned by its player. The owner reports its
+--      root CFrame (up to 20 times a second, only while moving) and everyone
+--      else draws the character from those reports. SERVER AUTHORITY STAYS:
+--      under Workspace.AuthorityMode = Server, Chrono's SetNetworkOwner is
+--      refused, the server still simulates the character, and hits, catches
+--      and zones use the server's position. DRIFT GUARD drops a report
+--      further than MaxClientDrift + speed x (2 x ping + DriftSlack) studs
+--      from the server's position (a 500-stud spoof was blocked; a real walk
+--      stays within ~1.5 studs and is never blocked). A server PivotTo of a
+--      character snaps for everyone.
+--
+--      SERVER MODELS (NPCs, guardians, platforms): tag the model
+--      "ChronoEntity" (attributes ChronoType = an entity type, ChronoWeld =
+--      true to make it rigid) or call :Track. Keep moving it on the server as
+--      before (PivotTo or physics). It gets the attribute "ChronoId". See
+--      gotcha 24 for why rigid matters.
+--
+--      :IsRunning()
+--      :Track(model, typeName?, weldParts?) -> entity?   :Untrack(model)
+--      :IsTracked(model)   :GetEntity(model or player) -> entity?
+--      :Teleport(model or player, cframe)    snap instead of slide
+--      :SetPaused(model or player, paused)   paused = Roblox draws it again
+--                                            (a ragdoll: the limbs move on
+--                                            their own, so pause while down)
+--      :GetStats()   .Chrono (the package, for anything not wrapped)
+--
+--      ChronoConfig: Enabled; Settings (Chrono's own options; FGF turns off
+--      CHECK_NEW_VERSION, which would call the GitHub API from every server
+--      start, and REPLICATE_DEATHS, which would let a client kill its own
+--      character through a remote); EntityTypes (FGF ships NPC: 30 Hz, a
+--      0.15 s buffer tuned on a real guardian, half rate past 150 studs,
+--      never dropped); DriftGuard,
+--      MaxClientDrift, DriftSlack; TrackTag / TypeAttribute / IdAttribute.
+--
+--  PlayerDataService (200) .... boots PlayerState; legacy data wrappers.
+--
+--  AnalyticsService (190) ..... wrapper over Roblox's AnalyticsService. All
+--      four event families, declared up front in its Config child.
+--      Economy:      :LogEconomy / :LogSource / :LogSink
+--      Funnels:      :StartFunnel / :LogFunnelStep / :GetFunnelSession
+--                    :EndFunnel
+--      Onboarding:   :LogOnboardingStep / :HasCompletedOnboardingStep
+--      Progression:  :LogProgression / :StartProgression
+--                    :CompleteProgression / :FailProgression
+--      Custom:       :LogCustom(player, name, value?, fields?)
+--      Runtime reg:  :RegisterFunnel(name, { DisplayName?, SanityChecks?,
+--                                            Steps })
+--                    :RegisterOnboardingSteps(steps, sharedChecks?)
+--                    :RegisterCurrency / :RegisterSanityCheck
+--      Introspect:   :GetStats / :GetRegisteredFunnels / :GetOnboardingSteps
+--                    :GetClientTriggerableSteps
+--      Signals:      EventLogged, EventDropped, ClientStepBlocked
+--
+--      Four things it does that raw calls do not:
+--        * METERS the shared budget. Roblox allows 120 + (20 * CCU) requests
+--          per minute for the WHOLE experience and drops the overflow with no
+--          error. One token bucket sized 20/min per player on THIS server
+--          (plus a 30/min floor) fronts every call and COUNTS its drops.
+--          The flat 120 is deliberately not claimed - see gotcha 15.
+--        * NORMALISES the arguments. flowType and status are EnumItems,
+--          transactionType is a STRING, custom field keys are the string names
+--          of Enum.AnalyticsCustomFieldKeys. Every method takes either form.
+--        * RESOLVES funnel steps BY NAME from the Config child, so no call
+--          site writes a step number. Roblox keys a funnel by name + number
+--          and logging step N auto-completes 1..N-1, so those numbers are
+--          history and the Config comments say append-only.
+--        * VALIDATES the caps at BOOT (10 funnels, 100 steps each, 10
+--          currencies, 3 custom fields) rather than failing on the dashboard.
+--
+--      Studio and unpublished places cannot send analytics at all. The service
+--      still validates, meters and normalises, then prints what it would have
+--      sent (Config.StudioLogging).
+--
+--      One client entry point: NetworkBridge.AnalyticsFunnelStep, and what
+--      arrives on it passes TWO gates before it becomes an event.
+--
+--        GATE 1, the allowlist: the step must be declared ClientTriggerable in
+--        Config. The client sends a step NAME; the server resolves the number.
+--
+--        GATE 2, the sanity chain: server-run predicates that judge whether
+--        this claim is plausible right now. The Config child declares them per
+--        step, per funnel, or globally; the SanityChecks sibling module holds
+--        the library and the contract for writing your own.
+--
+--      Gate 1 alone is not enough, and the reason is worth internalizing:
+--      Roblox AUTO-COMPLETES steps 1..N-1, so a client that may claim the LAST
+--      step of a funnel fabricates the ENTIRE funnel in one packet - a 100%
+--      conversion rate that never happened. "InOrder" is the check that closes
+--      that, and it is why the module exists.
+--
+--      Built-in checks: InOrder, RequiresStep, Cooldown, MinTimeInGame,
+--      MinTimeSincePreviousStep, MaxPerJoin, CharacterAlive, PlayerStateEquals,
+--      PlayerStateTruthy, InServer. Register your own FACTORY with
+--      SanityChecks.Register(name, factory) at MODULE SCOPE - funnels resolve
+--      check names during AnalyticsService:Init, which is after every service
+--      module has been required but before any :Init.
+--
+--      Checks FAIL CLOSED: anything but a literal `true` is a refusal, and a
+--      check that throws is a refusal. They run ONLY on the client path -
+--      server-side :LogFunnelStep is already authoritative and skips them.
+--
+--      Config.RequireSanityChecks (default true) refuses client triggering to
+--      any step that declares ClientTriggerable without declaring a check of
+--      its own. The step keeps working server-side; the refusal is a loud warn
+--      at boot. :GetClientTriggerableSteps() shows what actually survived,
+--      which is the thing to read when a client step silently does nothing.
+--
+--  SettingsService (150) ...... per-player settings with validation.
+--      :RegisterSetting(key, { Type = "Integer"|"Boolean"|"Preset",
+--                              Default, Min, Max, Category, Presets,
+--                              DisplayName, DisplayValues })
+--      :RegisterPreset(name, values)
+--      :GetSetting / :SetSetting / :GetAllSettings / :ApplyPreset
+--      :ListenToChange / :ListenToAnyChange
+--      Values persist in PlayerState under the "Settings" root and replicate
+--      via Replica; SettingsSync/SettingsSet/SettingsRequest carry the UI side.
+--
+--  LeaderboardService (120) ... custom global leaderboards in Roblox
+--      OrderedDataStores (v1.17.0; Firebase before), one store per board
+--      named "LB_{ActiveSeason}_{board}" (config in its Config child).
+--      :RegisterLeaderboard / :SubmitScore / :IncrementScore
+--      :GetTop / :GetRank / :GetScore / :GetLeaderboard / :GetStats
+--      :ForceRefresh / :FlushBatch / :ListenToUpdate
+--      A refresh reads only the top TopEntries rows (at most 100), so
+--      GetRank is nil for anyone below them (gotcha 40).
+--      Note: this is SEPARATE from PlayerStateConfig.Server.Leaderboard, which
+--      is currently Enabled = false.
+--
+--  LiveConfigService (110) .... STUB. Intended as a master config service that
+--      pushes refreshes to client config modules. Init() is empty today.
+--      (Named LiveConfig before v1.10.0, so it was never discovered.)
+--
+--  InputService (100) ......... server-authoritative input mapping.
+--      Reads its InputMap child (a table of context -> action -> {Type, and
+--      EITHER Binding or Bindings}) and BUILDS a template InputMap Folder of
+--      InputContext / InputAction / InputBinding instances under Frostwork
+--      Storage in :Init(). At :Start() it CLONES that template onto every
+--      player - both those already here and, from then on, each joiner - and
+--      attaches a Signal to each action's Pressed/Released.
+--      :CreateInput(context, name, data)   -- template + everyone already in
+--      :DestroyInput(name)
+--      :AddInput(player, name) / :RemoveInput(player, name)
+--      :ReturnInputSignal(player, name) -> Signal fired with true/false
+--      All of it no-ops until InputService.Ready is set at the end of :Start().
+--
+--      ONE ACTION CAN HAVE SEVERAL KEYS. Use `Bindings = { KeyCode, ... }` in
+--      place of `Binding = KeyCode` and every key drives the same action, so
+--      :GetState() is true while ANY of them is held. Give one or the other;
+--      Bindings wins if both appear. A game service that registers actions
+--      from code (CreateInput) must have a Priority BELOW 100 so its :Start
+--      lands after this service sets Ready.
+--
+--      A caller registering at runtime reaches players who are ALREADY in the
+--      server: CreateInput adds to the template and then hands the new action
+--      to each of them. Before v1.5.0 it did neither of those two things, so a
+--      runtime-registered action silently reached only future joiners, and a
+--      player present before :Start got no InputMap at all.
+--
+--  SeedSyncService (100) ...... throttled shared time seed (see section 6).
+--
+--  DeveloperPermissionsService (100)
+--      Whitelisted players get the "DeveloperPermissions" tag and a matching
+--      attribute, which is what gates the F3 debug overlay. Two whitelists:
+--        Whitelist.PlayerIDs ........ exact UserIds. -1..-6 are the ids
+--                                     Studio gives local test-server players
+--                                     (no live account has them).
+--        GroupPermissions ........... [groupId] = { ranks }, each entry an
+--                                     exact rank number OR a NumberRange.
+--      The group check was dead code before v1.10.0 (it used `type` where it
+--      needed `typeof` and compared a rank to a table, so it was always
+--      false). It works now, and lookups run in a spawned thread, so a slow
+--      GetRankInGroupAsync never holds up :Init or a join.
+--      DebugEnabled is currently TRUE and Studio always counts as enabled.
+--
+--  ToolEquipService (90) ...... server-authority workaround. Under server
+--      authority, moving a Tool between Backpack and Character does not
+--      replicate up. Since v1.10.0 the two sides sync STATE, not actions: the
+--      client sends ToolEquip(toolName, seq) = "the tool I hold now" ("" =
+--      none) and the server answers ToolEquipState(held, seq). Only the newest
+--      seq is applied, one tool at a time, own tools only, and nothing is
+--      dropped by a timer (the old 50 ms drop broke every hotbar swap).
+--      Server-side changes STICK: game code may parent a Tool to the
+--      character, call Humanoid:EquipTool/UnequipTools or destroy the held
+--      tool, and the client follows.
+--      Requests are applied at PreSimulation so the moves and the answer
+--      reach the client in one drain (that is how it tells them from the
+--      player's own moves). A handler that needs the requested tool THIS
+--      frame calls :Flush(player) first (BatService does, before a swing).
+--      :Flush(player)   :GetLastSeq(player)   Client half: ToolEquipController.
+--      TOOL LOCK (v1.12.0, generic): :SetLock(player, tool) makes `tool` the
+--      ONLY tool that player may hold - equipped at once, every other held
+--      tool goes back, any other request (or none) is answered with it, and
+--      anything else that changes the character is undone on the next drain.
+--      :SetLock(player, nil) unlocks (nothing is equipped or unequipped on
+--      release); :GetLock(player) -> Tool?. The lock ends by itself when the
+--      tool leaves the game or the player leaves. The Player attribute
+--      "ToolsLocked" mirrors it for the client. The tool must be in the
+--      player's Backpack or character. (the reference project locks a carried fossil
+--      into the hand until it is secured.)
+--
+--  MarketService (75) ......... monetization.
+--      :RegisterProductReceiptHandler(productId, handler)
+--      :RegisterDeveloperProductReceiptHandler(catalogKey, handler)
+--      :UserOwnsGamePass / :PromptDeveloperProduct / :PromptGamePass
+--      Ids come from MarketCatalog (catalog key -> id); it asserts loudly on an
+--      unknown key or a placeholder id of 0.
+--
+--      RECEIPTS ARE SAFE BY DEFAULT (v1.10.0). ProcessReceipt answers:
+--        no handler for that product ...... NotProcessedYet (Roblox retries,
+--                                           and refunds if never granted)
+--        buyer's data not loaded yet ...... NotProcessedYet
+--        PurchaseId already granted ....... PurchaseGranted, handler NOT called
+--        handler throws / returns junk .... NotProcessedYet
+--        handler returns PurchaseGranted .. recorded in Server.ProcessedReceipts
+--                                           (newest 100 per player)
+--      A handler may also return true / false. One that returns nothing is a
+--      red error (once per product) and counts as NotProcessedYet.
+--      So a handler only grants the item and returns PurchaseGranted. Before
+--      v1.10.0 an unknown product returned PurchaseGranted "to avoid retries"
+--      (players charged for nothing when a handler failed to load), and there
+--      was no duplicate or data-ready check.
+--
+--      :UserOwnsGamePass uses UserOwnsGamePassAsync. Before v1.10.0 it called
+--      UserOwnsPassAsync, which does not exist, so the pcall hid the error and
+--      every check answered false. The client asks through
+--      NetworkBridge.MarketOwnsGamePass (answers cached 5 s per player+pass).
+--
+--  AIEngineService (50) ....... the AI Engine's server half (v1.15.0, AI Engine
+--      4.0). OFF unless Frostwork Storage > AIEngineConfig.Enabled = true. Then
+--      it makes Workspace.AIEngine.Agents and the collision groups AIAgent,
+--      AIPlayer and AIVisual, and with ServerAgents = true (the default) runs
+--      worker Actors, bakes the NavRegions and spawns server agents everyone
+--      sees: SpawnAgent(type, position, options), MoveAgentTo, SetWander,
+--      DespawnAI, StasisAI, GetAgents, GetStats, RebakeNav. ServerAgents =
+--      false keeps the server half idle, for games that only run local agents
+--      (section 10). Rigs come from GameStorage > AIRigs > <Type>, game
+--      behaviours from GameServer > AIBehaviors. Combat is an optional module
+--      (v1.16.0, AI Engine 4.1): AIEngineConfig.CombatEnabled = false (the
+--      default) never loads it; true lets agents with a CombatConfig row fight.
+--      An empty NavRegions bakes nothing. Reference: the AI Engine Codex.
+--
+--  SimulationService (0) ...... calls RegistryUtil:InitializeSimulations
+--      ("Server"). Deliberately last so InputService has already built the
+--      InputMap that simulations read.
+--
+--
+-- ============================================================================
+-- 10. BUILT-IN CONTROLLERS  (StarterPlayerScripts > Frostwork Client)
+-- ============================================================================
+--
+--  ChronoController (1000) ... starts the client half of Chrono (v1.11.0)
+--                              in :Init from ChronoConfig. Then Chrono runs by
+--                              itself: it reports the local character while
+--                              it moves and draws every other entity (other
+--                              players, server-tracked models) a short buffer
+--                              in the past. :IsRunning() / :GetEntity(model or
+--                              player) / :IsChronoDrawn(model) / :GetStats()
+--                              / .Chrono. A client script that moves models
+--                              itself must skip IsChronoDrawn ones (they carry
+--                              the attribute "ChronoId").
+--  AIEngineController ........ the AI Engine's client half (v1.15.0). Off unless
+--                              AIEngineConfig.Enabled. Draws every agent as a
+--                              rig (render worker Actors, culling, a 60/30/15
+--                              FPS budget); AddRigMountHook(fn) dresses rigs on
+--                              this VM. Local agents only this client sees:
+--                              SpawnLocalAgent(type, feet, options) with a
+--                              behaviour from GameClient > AIBehaviors, and
+--                              BakeLocalRegion for A* paths (recipe, sec. 14).
+--                              GetPerformanceStats for its costs.
+--  PlayerStateController ..... wraps PlayerStateClient; :GetClient().
+--  AnalyticsController ....... reports UI-only funnel steps to the server.
+--                                :LogFunnelStep(funnelName, stepName)
+--                                :LogOnboardingStep(stepName)
+--                              It cannot log an event - Roblox refuses
+--                              analytics from a client - so this only reports
+--                              that a moment happened, and the SERVER decides
+--                              whether it is a step. Use it only for things
+--                              the server cannot see for itself (a menu
+--                              opened, a tab viewed); log everything else
+--                              server-side. The step must be marked
+--                              ClientTriggerable in AnalyticsService > Config
+--                              AND pass that step's server-side sanity chain;
+--                              the step NUMBER is resolved server-side.
+--                              1s local de-bounce per (funnel, step), which is
+--                              a courtesy to the budget, not a security
+--                              boundary - the real ones are on the server.
+--  SettingsController ........ client mirror of SettingsService; drives the
+--                              settings UI over SettingsSync/Set/Request.
+--  NotificationController .... toast system, Roact, mounts on the
+--                              "Notifications" layer of FrostworkGui.
+--                                :Show(message, type, duration, style)
+--                                  type  = "info"|"success"|"warning"|"error"
+--                                  style = "default"|"gold"|"glass"|"dark"
+--                              Server push: NetworkBridge.Notification
+--                                :FireClient(player, msg, type, duration, style)
+--                              Looks: NotificationStyles / NotificationPresets /
+--                              ToastParticleFX.
+--  MarketController .......... :PromptDeveloperProduct(id)
+--                              :PromptDeveloperProductNamed(catalogKey)
+--                              :PromptGamePass(id) / :PromptGamePassNamed(key)
+--                              ...WithBackdrop variants dim + blur behind the
+--                              purchase prompt (uses PromptController).
+--                              :GetOwnsGamePass(id) / :GetCatalog()
+--                              GetOwnsGamePass asks the server over
+--                              NetworkBridge.MarketOwnsGamePass (v1.10.0;
+--                              Start used to wait up to 120 s for a raw
+--                              RemoteFunction folder first).
+--  PromptController .......... the full-screen backdrop/blur layer.
+--                              :Show() / :Hide() / :IsVisible()
+--                              Roact: PromptBackground, PromptLightingBlur,
+--                              PromptHazardBars.
+--  ParticleController (5) .... boots the particle engine; :GetPublicAPI().
+--  ToolEquipController ....... client half of the tool equip workaround.
+--                              :Flush() sends an equip made this drain at
+--                              once; call it before firing a remote from a
+--                              tool's Activated (BatController does).
+--                              While the Player attribute "ToolsLocked" is
+--                              true (the v1.12.0 tool lock) it sends no
+--                              requests, follows ToolEquipState and hides
+--                              the default hotbar (CoreGui Backpack).
+--  SimulationController ...... InitializeSimulations("Client").
+--  DebugController ........... listens for F3; opens IrisDebugSuite, but ONLY
+--                              if the local player has the
+--                              "DeveloperPermissions" tag.
+--  UIEffectController ........ the UI Effect Kit's only controller (8 effects:
+--                              Glint, Pulse, BorderGlow, ReadyFlash, Shake,
+--                              Sparkle, Shimmer, Hypertext).
+--                              Owns discovery, scheduling, visibility gating
+--                              and cleanup for every UI effect. Elements opt
+--                              in by CollectionService tag ("UIEffect_" ..
+--                              effect name, e.g. UIEffect_Glint) or code:
+--                                UIEffectController:Apply(guiObject, "Glint",
+--                                                        overrides?) -> Handle
+--                              plus :Remove / :PlayNow / :SetEnabled /
+--                              :GetStats. Config via "<Effect><Key>"
+--                              attributes (GlintInterval etc.), re-read every
+--                              cycle; attribute > override > default. Effects
+--                              play only when the element is actually visible
+--                              (UIEffects.Visibility). F3 > "Effects" is the
+--                              debug panel. Add a new effect by dropping a
+--                              module into Frostwork Storage > UIEffects >
+--                              Effects - no controller edit (section 14).
+--
+--
+-- ============================================================================
+-- 11. UI STACK
+-- ============================================================================
+--
+--  ---- FrostworkGui ----------------------------------------------------------
+--
+--  ONE ScreenGui named "FrostworkGui" in PlayerGui, with fixed full-screen
+--  Frame layers so nothing fights over ZIndex:
+--
+--       Prompt 10  |  Confetti 20  |  Particles 30
+--       Notifications 40  |  Iris 100
+--
+--  ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 100.
+--  Call FrostworkGui.Ensure() and mount into a named layer. Keep new layer
+--  frames BackgroundTransparency = 1 - stacked opaque full-screen frames cost
+--  real GPU overdraw on mobile.
+--
+--  ---- Roact -----------------------------------------------------------------
+--
+--  UI components live in Frostwork Storage > Components > UIComponents:
+--  NotificationStack / NotificationToast, PromptBackground,
+--  PromptLightingBlur, PromptHazardBars, PurchaseConfetti, ParticleTester,
+--  PromptTester, FrostworkGui, IrisRuntime, IrisDebugSuite.
+--
+--  ---- Iris debug suite ------------------------------------------------------
+--
+--  F3 (dev-tagged players only) toggles IrisDebugSuite - an immediate-mode
+--  overlay. Extend it from your own code instead of building a debug GUI:
+--
+--     IrisDebugSuite.RegisterToolSection("MyTools", 10, function(Iris)
+--         Iris.Text({"hello"})
+--     end)                       -- always visible while the panel is open
+--
+--     IrisDebugSuite.RegisterSection("MyGame", 10, function(Iris) ... end)
+--                                -- sorts after the framework testers
+--
+--  Second argument is sort order. IrisRuntime owns the Iris instance;
+--  when Iris.Disabled is true the whole cycle short-circuits, so a closed
+--  panel costs effectively nothing.
+--
+
+--  ---- UI Effect Kit --------------------------------------------------------
+--
+--  Frostwork Storage > UIEffects holds the shared UI EFFECT layer - distinct
+--  from a look kit (palettes, fills, bevels): it owns no look, only
+--  motion. It animates elements other code built, opts in per element by tag
+--  or one Apply call, and removing it leaves every screen intact.
+--  UIEffectController (section 10) owns all scheduling; the modules under
+--  UIEffects > Effects each draw one cycle and nothing else - no event
+--  connections, no threads, no visibility checks. It ships 8 effects:
+--  Glint (a white band sweeping the element, then resting Interval +/-
+--  Jitter seconds), Pulse, BorderGlow, ReadyFlash, Shake, Sparkle, Shimmer
+--  and Hypertext - each module's header lists its attributes. (This guide
+--  said "exactly one effect" until v1.10.0.) Do not grow this into a look kit: no
+--  palettes, no fills, no bevels - a look kit owns every screen's look,
+--  and this layer must stay removable without touching any screen.
+--
+--
+-- ============================================================================
+-- 12. PARTICLE ENGINE
+-- ============================================================================
+--
+--  Folder: Frostwork Storage > ParticleEngine
+--
+--  A GUI particle system that runs on a parallel Actor (Payload > Runner,
+--  a LocalScript) and is driven through a BindableFunction bridge, so emitter
+--  simulation stays off the main thread.
+--
+--     local PublicAPI = require(FrostworkStorage.ParticleEngine.PublicAPI)
+--     PublicAPI.CreateEmitter("FireTrail", {
+--         Parent  = someGuiFrame,
+--         Color   = ColorSequence.new(Color3.new(1,0,0), Color3.new(1,1,0)),
+--         Rate    = 8,
+--         Enabled = true,
+--     })
+--
+--  PublicAPI validates configs, serializes them (Serialize), and forwards to
+--  the runner; it auto-creates the ParticleEngineBridge folder
+--  (RunnerRequest / RunnerReady / RunnerStats) on first require.
+--  Client-side only. ParticleController owns startup; reach it via
+--  ParticleController:GetPublicAPI(). ParticleTester is the Iris-driven
+--  playground; PurchaseConfetti is a shipped effect.
+--
+--
+-- ============================================================================
+-- 13. PACKAGES
+-- ============================================================================
+--
+--  Path: Frostwork Storage > Packages
+--
+--  ---- LOAD-BEARING. Removing these breaks the framework. -------------------
+--
+--   Registry ....... the framework core (Core/, Stages/, Hooks/, Utilities/).
+--   QuickNet ....... all networking. Everything goes through NetworkBridge.
+--                    Carries the client lag simulator (section 7, v1.11.0).
+--   Signal ......... event objects (InputService, SettingsService). The
+--                    module returns a constructor: Signal(). DEFERRED - :Fire
+--                    runs handlers via task.defer, after the firing thread
+--                    yields, NEVER inline. A test that fires and checks a
+--                    counter on the next line sees 0; task.wait() first.
+--   Maid ........... cleanup; Packages > Maid is a one-line shim over
+--                    Registry > Core > Maid, which is the copy most framework
+--                    code requires. Either path is the same table. Disposes
+--                    Instances since v1.10.0 - see section 4.
+--   Roact .......... every built-in UI component. (Ships with its .spec test
+--                    modules - harmless, just noisy in search results.)
+--
+--  ---- FEATURE PACKAGES. Used by built-ins; swappable with work. ------------
+--
+--   Iris ................ immediate-mode debug UI (the F3 suite).
+--   ExpressivePrompts ... styled ProximityPrompts; .Init() runs at client boot.
+--                         It draws EVERY prompt (it turns Default ones into
+--                         Custom). A prompt with the attribute
+--                         ExpressivePrompts = false is left alone (v1.10.0),
+--                         for Roblox's stock UI or your own renderer.
+--   TopbarPlus .......... topbar icons/menus (v3.5.0). (Bundles its own private
+--                         Janitor; the rest of FGF uses Maid only.)
+--   HyperText ........... per-character animated text markup (lopjoss
+--                         v4.2.0; require Packages.HyperText.Main). Drives
+--                         the Hypertext UI effect.
+--   ModelTools .......... model manipulation helpers (DeactivateModel /
+--                         ActivateModel / FadeOutModel / FadeInModel). On the
+--                         server it also makes the RemoteEvent
+--                         ModelToolsActivationRequest, which a client uses to
+--                         activate a model the server deactivated. Limited
+--                         since v1.16.5 (gotcha 42).
+--   Chrono .............. CFrame replication with interpolation (Parihsz/
+--                         Chrono v2.2.1, written with Luau `const`). Added in
+--                         v1.11.0. ChronoService / ChronoController start it
+--                         from Frostwork Storage > ChronoConfig: never call
+--                         Chrono.Start yourself (a second call is ignored, and
+--                         settings lock at start). It talks over its OWN
+--                         remotes in Chrono > Shared > Remotes, the one
+--                         exception to the NetworkBridge rule (section 7).
+--                         See ChronoService in section 9.
+--   AIEngine ............ AI Engine 4.1 (v1.16.0): NPCs as anchored "ghost"
+--                         parts moved by worker Actors (server agents) or by
+--                         one client (local agents), drawn as rigs by client
+--                         render Actors, with its own A* over baked nav
+--                         regions. OFF by default (AIEngineConfig.Enabled =
+--                         false: nothing loads). AIEngineService and
+--                         AIEngineController start it (sections 9 and 10);
+--                         game code goes through them, never the modules.
+--                         Reference, API and gotchas: the AI Engine Codex.
+--
+--  ---- UTILITY PACKAGES. Nothing in the framework requires these. ----------
+--
+--   Tween+ .............. NAMED WITH A PLUS: require(Packages["Tween+"]).
+--                         Tween(instance, values, options). Its Replicate
+--                         option needs a module tagged "Packets" (absent).
+--   TaskQueue ........... batched / throttled work queues.
+--   ProxyTable .......... returns a constructor; table proxies with change
+--                         interception.
+--   ShortUUID ........... compact ids.
+--   FriendslistAppearance  (v1.13.0) dresses any Humanoid rig (plain R15 or
+--                         R6, a clone, a generated avatar) in a real user's
+--                         avatar: by default the friends of a player, for NPC
+--                         crowds and visitors. Client: the local player's
+--                         friends (:Init, :GetFriendUserId, :ApplyNextFriend).
+--                         Any side: .ForUser(userId) for anyone's friends,
+--                         .FromUserIds(ids) for any set of users. Dressing:
+--                         :ApplyToRig(rig or Humanoid, userId, scale or
+--                         { Scale, ResetBodyScale, Verification, Modify }).
+--                         The rig keeps its own scale unless told otherwise.
+--                         Extending: .Config (FetchDescription / FetchFriends
+--                         swap the sources), :AddModifier(fn), :OnDressed(fn).
+--                         One cached description per UserId, one request for
+--                         callers asking at once. A client may only dress a
+--                         rig it created itself (gotcha 32). Its header lists
+--                         the whole API. 55 checks on a real client.
+
+--
+--  There is NO Promise package (removed in v1.10.0: it was a Wally shim
+--  pointing at an _Index folder that did not exist). Use task.spawn /
+--  task.defer and Signals.
+--
+--  ---- SERVER-ONLY (ServerScriptService > Frostwork Server > ServerPackages) -
+--
+--   RobaseWrapper ....... Firebase/Realtime-DB access. Nothing uses it since
+--                         v1.17.0 (LeaderboardService uses OrderedDataStores).
+--
+--  ---- ALSO VENDORED (inside PlayerState, not in Packages) ------------------
+--
+--   ProfileStore, Replica (ReplicaServer/ReplicaClient/Remote/RateLimit/
+--   Signal/Maid). PlayerState's Replica copy is the canonical one as of
+--   v1.4.0 - older duplicate Replica modules were removed.
+--
+--
+-- ============================================================================
+-- 14. RECIPES
+-- ============================================================================
+--
+--  ---- A NEW SERVER SERVICE --------------------------------------------------
+--
+--   ModuleScript named "<Something>Service" anywhere under
+--   ServerScriptService > GameServer:
+--
+--     --!strict
+--     local ReplicatedStorage = game:GetService("ReplicatedStorage")
+--     local FrostworkStorage  = ReplicatedStorage:WaitForChild("Frostwork Storage")
+--     local Registry      = require(FrostworkStorage.Packages.Registry)
+--     local NetworkBridge = require(FrostworkStorage.NetworkBridge)
+--     local PlayerState   = require(FrostworkStorage.PlayerState.PlayerStateServer)
+--
+--     local ShopService = {
+--         Category = "Services",
+--         Priority = 50,           -- higher = earlier
+--     }
+--
+--     function ShopService:Init(registry, path)
+--         self._registry = registry
+--     end
+--
+--     function ShopService:Start()
+--         local maid = Registry:GetMaid(self)
+--         maid:Track(NetworkBridge.BuyItem.OnServerEvent:Connect(function(player, itemId)
+--             -- validate on the server. always. never yield in here.
+--         end))
+--     end
+--
+--     return ShopService
+--
+--   That is the whole integration. No registration call anywhere.
+--
+--  ---- A NEW CLIENT CONTROLLER -----------------------------------------------
+--
+--   Identical, but named "<Something>Controller", placed under
+--   StarterPlayerScripts > GameClient, with Category = "Controllers".
+--
+--  ---- A NEW SIMULATION ------------------------------------------------------
+--
+--   ModuleScript named "<Something>Simulation" anywhere under
+--   Frostwork Storage > Simulations, with SimulationEnabled = true and an
+--   :Initialize() that binds RunService:BindToSimulation. Follow the rules
+--   in section 6: attribute-based state, :GetState() input reads, nothing
+--   that yields. (No reference simulation ships since SprintSimulation was
+--   removed in v1.10.0.)
+--
+--  ---- A NEW REMOTE EVENT ----------------------------------------------------
+--
+--   Add one line to NetworkBridge:
+--
+--     BuyItem = QuickNet:register("BuyItem", QuickNetData.String)
+--                        :SetRateLimit(10, 1),
+--
+--   Both sides see it immediately. Pick a rate limit deliberately - it is the
+--   cheapest exploit mitigation available.
+--
+--  ---- A CHRONO-DRAWN MODEL (an NPC, a moving platform) ---------------------
+--
+--   1. Give the model a PrimaryPart. Tag it "ChronoEntity" and set the
+--      attributes ChronoType = "NPC" (or a type you add to
+--      ChronoConfig.EntityTypes; both sides read that table) and
+--      ChronoWeld = true. Or from code: ChronoService:Track(model, "NPC", true).
+--   2. Move it on the SERVER exactly as before (PivotTo, MoveTo, physics).
+--      Jump it with ChronoService:Teleport(model, cframe), or clients slide.
+--   3. Anything attached later: unanchored + welded to the PrimaryPart.
+--   4. Client code that moves models itself skips the ones
+--      ChronoController:IsChronoDrawn(model) reports.
+--
+--  ---- A NEW SETTING ---------------------------------------------------------
+--
+--     SettingsService:RegisterSetting("MusicVolume", {
+--         Type = "Integer", Default = 50, Min = 0, Max = 100,
+--         Category = "Audio", DisplayName = "Music Volume",
+--     })
+--
+--  ---- A NEW PRODUCT ---------------------------------------------------------
+--
+--   Add the id to MarketCatalog, then
+--     MarketService:RegisterDeveloperProductReceiptHandler("MyKey",
+--         function(player, receiptInfo)
+--             PlayerState.Increment(player, "Cash", 100)   -- grant it
+--             return Enum.ProductPurchaseDecision.PurchaseGranted
+--         end)
+--   and prompt from the client with
+--     MarketController:PromptDeveloperProductNamed("MyKey")
+--
+--   The handler runs only when the buyer's data is loaded and only once per
+--   PurchaseId, so it needs no checks of its own. Register it in :Start
+--   (MarketService installs ProcessReceipt in its Start; a purchase for a
+--   product with no handler yet is retried later, never lost).
+--
+--  ---- A NEW UI EFFECT ------------------------------------------------------
+--
+--   Drop a ModuleScript into Frostwork Storage > UIEffects > Effects that
+--   meets the effect contract:
+--
+--     Effect.Name     = "Ripple"        -- drives tag UIEffect_Ripple and the
+--                                          attribute prefix Ripple<Key>
+--     Effect.Defaults = { ... }         -- every config key, typed defaults
+--     Effect.Accepts  = (target) -> bool, reason?   -- cheap; re-runs per cycle
+--     Effect.Mount    = (target) -> state           -- build hidden instances
+--     Effect.Play     = (state, config, onComplete) -> ()  -- draw ONE cycle
+--     Effect.Stop     = (state) -> ()   -- cancel in-flight; idempotent; the
+--                                         controller treats that cycle as
+--                                         abandoned, so never call onComplete
+--     Effect.Unmount  = (state) -> ()   -- destroy everything Mount made
+--
+--   No controller edit is needed: UIEffectController discovers the module at
+--   boot, builds the UIEffect_<Name> tag from its Name, and owns scheduling,
+--   visibility gating and cleanup. Effects never connect to events, spawn
+--   threads or check visibility. Enabled/Interval/Jitter/Delay are
+--   controller-owned - declare them in Defaults so the attribute surface is
+--   generated from one source, but never read them. Match Glint for shape;
+--   Play must tolerate its overlay having been destroyed by someone else
+--   (check Parent, rebuild).
+--
+--  ---- AN AI ENGINE LOCAL AGENT (v1.15.0) ------------------------------------
+--
+--   An NPC only this client sees (tourists, a crowd dressed as your friends).
+--   Set AIEngineConfig.Enabled = true (and ServerAgents = false if the game has
+--   no server agents), put a rig Model in GameStorage > AIRigs > Visitor, and a
+--   behaviour ModuleScript in GameClient > AIBehaviors (its name must NOT end
+--   in Controller):
+--
+--     local Walker = {}
+--     Walker.__index = Walker
+--     function Walker.new(agent, args)    -- agent: the engine's handle
+--         return setmetatable({ Agent = agent, Goal = args.Goal }, Walker)
+--     end
+--     function Walker:Update(dt)           -- LocalAgentHz (20) times a second
+--         if not self.Agent:IsMoving() then self.Agent:MoveTo(self.Goal) end
+--     end
+--     return Walker
+--
+--   From a controller:
+--
+--     local AI = Registry:Get("AIEngineController")
+--     AI:AddRigMountHook(function(rig, ghost) end) -- dress rigs here (yields ok)
+--     local agent = AI:SpawnLocalAgent("Visitor", feetPosition,
+--         { Behavior = "Walker", Args = { Goal = goal }, WalkSpeed = 8 })
+--     agent:Despawn()
+--
+--   MoveTo uses A* where this client baked a region (AI:BakeLocalRegion), else
+--   PathfindingService; agent:FollowRoute(points) walks a route you know is
+--   clear. The server never sees a local agent. Reference: the AI Engine Codex.
+--
+-- 15. GOTCHAS
+
+-- ============================================================================
+--
+--  v1.10.0 fixed in code every gotcha that code could fix (marked FIXED
+--  below). What is left is Roblox behaviour or a deliberate design choice.
+--
+--  1. HIGHER Priority runs FIRST. Default is 0, which means "last".
+--     (Design: flipping it would reorder every existing game.)
+--
+--  2. The name suffix decides what loads: "InventoryManager" does not,
+--     "InventoryService" does. Override per module with the attribute
+--     FW_Register = true (register anyway) or false (keep a "...Service"
+--     helper out). Two modules with one name: the second is reported and
+--     skipped. (FIXED in v1.10.0: no override, duplicates silently clashed.)
+--
+--  3. Boot failures are pcall'd, never fatal, and reported as red ERRORS with
+--     a summary naming the missing modules. (FIXED in v1.10.0: they were
+--     yellow warnings that were easy to miss.)
+--
+--  4. Signals are DEFERRED. :Fire never runs a handler inline; handlers run
+--     after the firing thread yields. Assert with task.wait() first.
+--     (Design: a handler can never re-enter the code that fired it halfway
+--     through a change - FossilService's StateChanged relies on that.)
+--     (This slot used to hold the RegistryUtil-returns-nil-in-Init trap,
+--     fixed in v1.10.0 - see section 5.)
+--
+--  5. PlayerStateConfig.Server.DataStore.Scope decides whether anything
+--     persists: "Testing" = mock everywhere, anything else = the real store on
+--     LIVE servers. the reference project is on "Production" since 2026-10-12. Change
+--     it deliberately: flipping it swaps every player onto a different
+--     keyspace. A LIVE server still on "Testing" prints a red error at boot
+--     (v1.10.0). Studio is split from the live store either way (gotcha 28).
+--
+--  6. DeveloperPermissionsService.DebugEnabled = true, and Studio always
+--     counts as enabled. The whitelist holds -1..-6 (Studio local-server
+--     test players, harmless live) and group 1234567 ranks 205-255. Audit
+--     the ids, the group and the flag before a live release (see section 9).
+--
+--  7. A Simulation must end in "Simulation" and set SimulationEnabled = true.
+--     It may sit at any depth under Simulations. (FIXED in v1.10.0: it had to
+--     be a direct child, or it silently never started.)
+--
+--  8. Nothing may yield inside BindToSimulation. Use InputUtil's
+--     GetTemplateInputMap / ResolvePlayerInputNonBlocking, never WaitForChild.
+--
+--  9. InputAction .Pressed/.Released do not fire during resimulation. Inside a
+--     simulation, poll :GetState(). Outside one, InputService's per-action
+--     Signals are fine.
+--
+-- 10. Registry:GetByName errors when a bare name matches zero or multiple
+--     modules. Prefer an explicit path in new code.
+--
+-- 11. QuickNet event names are the identity that matches server to client, and
+--     the SERVER is what publishes the id. A name the client registers but the
+--     server does not will yield forever inside require(NetworkBridge). Never
+--     declare remotes conditionally or outside that one shared file. Max 255.
+--     Since v1.10.0 the client warns after 5 s, naming the event it waits for.
+--
+-- 12. Instances with a "." in the name cannot be addressed by dot-path
+--     tooling. Avoid periods when naming new modules; the boot scripts warn
+--     about one (v1.10.0). The version module was named FGF_v1.5.0 and hit
+--     exactly this; it is FGFVersion since v1.10.0.
+--
+-- 12b. A PlayerState call BEFORE THE PROFILE LOADS waits up to 10 s, then
+--     fails. OnPlayerAdded fires before the profile exists, so wait with
+--     PlayerReady.When, or check IsPlayerDataReady in code that must not
+--     yield (see section 8). Since v1.10.0 the first such call per player
+--     warns with a traceback, so the stall is no longer silent.
+--
+-- 13. FORKING THIS FRAMEWORK FOR A NEW GAME: sweep the files the previous game
+--     owned before the first playtest that signs in a player. DefaultData (the
+--     template), NetworkBridge (its events), AnalyticsService > Config
+--     (funnels, onboarding steps, currencies) and PlayerStateConfig.Server.
+--     DataStore (Name + Scope) are all game-owned, and a stale entry in any of
+--     them is silent: an old DataStore name or template key outlives the code
+--     that used it. MarketCatalog ids belong to ONE experience - replace them
+--     with the new game's own.
+--     AIEngineConfig too: Enabled = false unless the new game uses the AI
+--     Engine (the reference project ships Enabled = true and ServerAgents = false for
+--     its tourists), and its NavRegions and AgentTypes are game-owned.
+--
+-- 14. LeaderboardService NEEDS DATASTORE ACCESS. Since v1.17.0 it keeps the
+--     boards in OrderedDataStores: no URL, token or HTTP (FirebaseUrl and
+--     AuthToken are gone, so no secret ships in the place file). In Studio
+--     that needs Game Settings > Security > Enable Studio Access to API
+--     Services: without it the first DataStore call fails, the service
+--     warns ONCE and the boards stay empty for the session. Data stores
+--     belong to the experience: another place of the same experience shares
+--     the boards, a copy published as a new experience starts empty.
+
+-- 15. THE ANALYTICS BUDGET IS EXPERIENCE-WIDE, AND OVERFLOW IS SILENT.
+--     Roblox allows 120 + (20 * CCU) analytics requests per MINUTE across the
+--     whole experience, and a call over the line is dropped with no error and
+--     no return value - the only symptom is a hole in the dashboard weeks
+--     later. Always log through AnalyticsService, never by calling
+--     game:GetService("AnalyticsService") directly, or your loop will starve
+--     every other server's events as well as its own.
+--
+--     Note what the service does NOT claim: the flat 120. Only the per-CCU
+--     half of that formula decomposes per server, because each player sits on
+--     exactly one. If every server granted itself 120, an experience running N
+--     servers would over-budget by (N-1) * 120. If you raise
+--     Config.RateLimit.FloorPerMinute, you are re-introducing exactly that
+--     error, multiplied by your server count.
+--
+-- 16. ANALYTICS FUNNEL STEP NUMBERS ARE HISTORY, NOT ARGUMENTS. Roblox keys a
+--     funnel by name + step NUMBER, and logging step N marks steps 1..N-1
+--     complete automatically. Inserting a step in the middle of the Steps list
+--     in AnalyticsService > Config with a renumbered neighbour silently
+--     reinterprets every funnel already recorded. Numbers are APPEND-ONLY:
+--     give a new step the next unused number and let the list order be the
+--     documentation.
+--
+-- 17. A CLIENT-TRIGGERABLE ANALYTICS STEP THAT DOES NOTHING IS USUALLY GATED,
+--     NOT BROKEN. Two places swallow it silently by design:
+--       * it lost the permission at boot for declaring no SanityChecks, or for
+--         naming a check that was not registered in time. That warns once at
+--         boot - check :GetClientTriggerableSteps() for the survivors.
+--       * a sanity check refused the specific claim. Warnings are throttled to
+--         the first 3 per step per server so a probe cannot flood the log, so
+--         look at :GetStats().Blocked and the ClientStepBlocked signal, not the
+--         output window.
+--     Register custom checks at MODULE SCOPE. From :Init or :Start they are too
+--     late, and the step quietly ends up server-only.
+--
+-- 18. Analytics events cannot be sent from Studio, from an unpublished place,
+--     or from a client. AnalyticsService prints what it would have sent in
+--     Studio instead of no-oping, so a playtest still catches a malformed
+--     event - but an empty dashboard after a Studio session is expected, not a
+--     bug.
+--
+-- 19. UNDER SERVER AUTHORITY THE SERVER OWNS THE CHARACTER. Write WalkSpeed,
+--     JumpPower and the like on the SERVER, from ONE service, so nothing
+--     fights over them (this is why SprintSimulation was removed). Client
+--     Humanoid:Move / Player:Move do not move the character; real input goes
+--     through the InputContexts actions. Client-played animations never reach
+--     the server. Tools: the client hotbar works (ToolEquipService carries
+--     it up), and since v1.10.0 a server-side equip sticks too (it used to be
+--     undone), so game code may hand a player a Tool straight into the
+--     character.
+--     Since v1.12.0 the server can also LOCK a player to one tool
+--     (ToolEquipService:SetLock): it is held at once, any other request is
+--     answered with it, and the default hotbar hides while the Player
+--     attribute "ToolsLocked" is true. The lock ends by itself when that tool
+--     leaves the game.
+--
+-- 20. PlayerState.GetAll() returns the LIVE profile table (fast, read only).
+--     Everything else hands out copies since v1.10.0 (AutoCloneTables = true),
+--     so editing a Get/GetPath result changes nothing. (FIXED in v1.10.0:
+--     reads were live, and editing one saved without replicating.)
+--
+-- 21. ExpressivePrompts draws EVERY ProximityPrompt. For a prompt you draw
+--     yourself (or want in Roblox's stock style), set its attribute
+--     ExpressivePrompts = false. (FIXED in v1.10.0: the only way out was to
+--     disable ExpressivePrompts for the whole game.)
+--
+-- 22. Iris events are functions: `if Iris.Button({"Go"}).clicked() then`.
+--     Without the () the check is always true (a function is truthy) and it
+--     fires every frame. Lua itself cannot make that safe. (The separate
+--     Table/Slider/Combo error-every-frame bug was FIXED in v1.10.0.)
+--
+-- 23. Receipt handlers grant the item and return PurchaseGranted (or true).
+--     A handler that returns nothing is a red error and NotProcessedYet, so
+--     Roblox sends the receipt again. MarketService already checks data
+--     readiness and duplicate PurchaseIds.
+--
+-- 24. CHRONO MOVES ONLY THE PRIMARY PART, AND AN ANCHORED PART NEVER FOLLOWS
+--     A WELD. A client draws a tracked model by writing its PrimaryPart, so
+--     every other part must be in that part's assembly. Two anchored parts
+--     joined by a WeldConstraint are still two assemblies (measured: the
+--     second one stays put), so welding alone does nothing for an anchored
+--     model. ChronoService:Track(model, type, true) / the ChronoWeld attribute
+--     welds every loose part AND unanchors it under an anchored root (the root
+--     still holds the model in place). Parts you add later (a held item) must
+--     be unanchored and welded to the PrimaryPart. Stop tracking with
+--     :Untrack, never Chrono's Entity.Destroy: that destroys the model on the
+--     server and parks it at y = 1e6 on every client.
+--
+-- 25. ANOTHER PLAYER'S CHARACTER ON YOUR SCREEN IS THEIR OWN REPORT, ~0.1 S
+--     OLD - not the server's position. Chrono draws it from what the owning
+--     client sends (only while it moves: a still character sends nothing,
+--     which is not a disconnect). Game logic reads the SERVER's position
+--     (server authority), never a client-side character position. Keep
+--     ChronoConfig.DriftGuard on: it is what bounds a faked report. Since
+--     v1.16.7 the clock each client sends (ClientHeartbeat) is checked on
+--     the server before the other clients are given it: a finite number
+--     from 0 to 1 billion seconds, no further ahead of that player's last
+--     heartbeat than the server's own clock moved plus 10 seconds. A faked
+--     clock inside that range is still believed and only changes how the
+--     others smooth that player. Under Workspace.AuthorityMode = Server
+--     Chrono's SetNetworkOwner is refused, so the server keeps simulating
+--     every character; do not "fix" that.
+--
+-- 26. QuickNet's SIMULATED LAG (section 7) delays QuickNet traffic ONLY.
+--     Character movement, attributes, Instances, ProximityPrompts, Replica
+--     (PlayerState) and Chrono's own remotes are untouched, so "smooth under
+--     500 ms" proves the QuickNet half of a feature, not the whole of it.
+--     Its loss setting drops whole batched packets, reliable events
+--     included, which a real reliable remote never does: a test of the worst
+--     case, not of a typical bad connection.
+--
+-- 27. PROPERTY-CHANGED SIGNALS ARE DEFERRED TOO (Roblox's SignalBehavior,
+--     not just FGF's Signal). A GetPropertyChangedSignal handler runs AFTER
+--     the writing code has finished, so a guard like
+--       busy = true; part.Enabled = false; busy = false
+--     does NOT stop the handler reacting to your own write: it runs later
+--     and finds busy already false. Filter by VALUE instead (e.g. while you
+--     keep something hidden, only Enabled == true can be someone else's
+--     change). Measured in the reference project's ParkVisibilityController, where
+--     the flag version saved its own `false` as the server's value.
+--
+-- 28. STUDIO SAVES ARE SPLIT (v1.12.0). With Scope = "Production":
+--       * a developer pressing Play in Studio saves to a SEPARATE store,
+--         DataStore.Name .. StudioStoreSuffix ("..._Studio"), never the live
+--         one (StudioSaves = true; false = mock again);
+--       * an automated test run is MOCK: the Weppy MCP harness puts
+--         ServerScriptService.__MCP_TestRunner (DataStore.TestRunnerMarker)
+--         in place before anyone joins, and PlayerState checks for it;
+--       * StudioUsesRealData = true points Studio at the LIVE store (only to
+--         inspect real data).
+--     So a test you run OUTSIDE the harness (a plain Play with a probe
+--     script) writes to the developer's Studio save. The boot line says which
+--     store a server uses: "[PlayerState] Mock data (..., automated test)" or
+--     "[PlayerState] Studio playtest saves to the separate store ...".
+--     Studio needs "Enable Studio Access to API Services" for the Studio store.
+--
+-- 29. LUAU NUMBERS ARE DOUBLES. Whole numbers are exact up to 2^53
+--     (9,007,199,254,740,992); above that x + 1 == x, so small increments
+--     silently vanish. tostring() switches to "1e+21" at 10^21
+--     (string.format("%.0f", n) never does). An incremental economy that
+--     must count past ~10^15 in small steps needs a big-number library.
+--
+-- 30. ProfileLoaded FIRES AGAIN when a profile reopens after a lost session
+--     while the player stays (section 8, LOST SESSIONS). Handle EVERY
+--     ProfileLoaded; never connect one-shot per join. the reference project's
+--     FossilService and ItemToolService did: after a reopen, Get() returned
+--     nil for records added since, and item Tools went missing (30 of 82).
+--     Fixed game-side on 2026-10-13 (567 of 567 afterwards).
+--
+-- 31. THE BUILT-IN leaderstats KEY (DefaultData) HAS FOUR TRAPS:
+--       * its config is SAVED inside every profile, so Reconcile never removes
+--         or renames an entry, and SetPath refuses writes to it;
+--       * the column order comes from a dictionary, so it is random;
+--       * Leaderstats.GetAppropriateValueType makes any value over 2^31, or
+--         with a fraction, a NumberValue that shows decimals (an IntValue is
+--         really 64-bit);
+--       * PlayerStateServer DESTROYS any existing "leaderstats" folder at every
+--         profile open, so a folder the game builds must be built after
+--         ProfileLoaded.
+--     the reference project leaves the key out of DefaultData and builds its own
+--     columns in a game service (GameServer.LeaderstatsService, 22 of 22).
+--
+-- 32. A CLIENT CAN ONLY DRESS A RIG IT CREATED. Humanoid:ApplyDescriptionAsync
+--     on a rig the server owns fails on the client with "can only be called
+--     by the backend server", and on a rig outside the DataModel with
+--     "DataModel was not available". Dress server NPCs on the server (everyone
+--     sees the same look), or let each client clone a template and dress its
+--     copy (each player sees their own). Packages > FriendslistAppearance
+--     handles both cases (section 13).
+--
+-- 33. FIRST PERSON UNDER SERVER AUTHORITY MISPREDICTS
+--     (measured in the reference project, 2026-10-13, rollbacks per 4 s):
+--       * Roblox's own controls: third person 0 (standing, walking, turning);
+--         first person 0-1 standing or walking, ~27 while the camera turns (in
+--         first person the server turns the character to the camera).
+--       * FPX (a community first-person controller) was tried in v1.14.0 and
+--         REMOVED in v1.14.1: with it on, 32 standing and 57 walking. Roblox's
+--         server-authority PlayerModule cannot be switched off (this Studio
+--         has no StarterPlayer.CreateDefaultPlayerModule), so it fought FPX
+--         (reset AutoRotate, kept the camera); and FPX turned the root with a
+--         server PivotTo per camera packet, outside BindToSimulation.
+--     First person needs a controller whose yaw is an InputAction applied
+--     inside BindToSimulation on both sides. Until then: third person only
+--     (StarterPlayer.CameraMinZoomDistance above ~1, shift lock off).
+--
+-- 34. MEASURING MISPREDICTIONS: RunService.Misprediction (instance + property
+--     detail) needs PluginOrOpenCloud and throws in a LocalScript. Count
+--     RunService.Rollback, or BindToSimulation steps where
+--     RunService:IsResimulating() is true. A server Humanoid.WalkSpeed write
+--     costs about one rollback (Roblox staff: expected; only InputActions share
+--     the timeline). In Studio, Ctrl+Shift+F6 then Ctrl+L labels which
+--     properties mispredicted.
+--
+-- 35. A TABLE READ FROM A ProxyTable CONFIG IS A PROXY (AIEngineConfig and any
+--     other ProxyTable-backed config): pairs/ipairs see it as EMPTY, nested
+--     tables too. Read value.RawData. In the AI Engine 4.0 port this hid
+--     RenderAnimations, so a rig with no Animate script never animated.
+--
+-- 36. task.synchronize() and task.desynchronize() ERROR outside an Actor ("may
+--     only be called from a script that is a descendant of an Actor"). Code
+--     shared between Actors and a plain VM (the AI Engine's AgentMover runs in
+--     server worker Actors AND on a client's main VM) calls them in a pcall.
+--
+-- 37. PLAYERSTATE PATHS ARE STRINGS: "Items.1" means the key "1", not array
+--     item 1, so GetPath(player, "Items.1") is nil when Items is an array.
+--     Read the array (GetPath(player, "Items")) and index it with a number, or
+--     write with UpdateArrayItem / RemoveFromArray, which take a number.
+--
+-- 38. A GAME MODULE MUST NOT REUSE A FRAMEWORK SERVICE'S NAME. The Registry
+--     finds modules by NAME, and it only warns about the same PATH. So
+--     GameServer.LeaderboardService next to the framework's
+--     Services.LeaderboardService (then a Firebase one, off until credentials
+--     were set) made Registry:Get("LeaderboardService") return the framework's,
+--     and nothing said so. Check a new module's name against the framework's
+--     Services, Controllers and Packages first.
+--
+-- 39. PLAYERSTATE LEADERBOARDS WRITE ON EVERY CHANGE OF A TRACKED STAT.
+--     PlayerStateConfig.Server.Leaderboard.TrackedStats makes each Set /
+--     SetPath of a tracked path queue an OrderedDataStore write (0.12 s apart;
+--     a failed one is retried forever). Track a stat that changes every second
+--     (cash) and the write budget (about 60 + 10 per player a minute) is gone.
+--     Track a SHADOW path under the unsaved "session" root and copy the real
+--     value into it every 30 s (SaF tried this, then moved to 40). Also:
+--     never write a score of 0 (a player whose data has not hydrated reads 0
+--     and would overwrite their stored score), hold scores under 9.2e18
+--     (signed 64-bit), keep "<DataStoreName>_<stat>" within 50 characters (a
+--     dot in the stat becomes "_"), and give Studio and automated runs their
+--     own DataStoreName so they never write the live board.
+--
+-- 40. THE LeaderboardService (Frostwork Server > Services) KEEPS EACH
+--     PLAYER'S BEST SCORE in one OrderedDataStore per board (v1.17.0; it was
+--     Firebase before), and some of it differs from what its API suggests:
+--       * Nothing to configure. In Studio it needs API access (gotcha 14).
+--         A failed DataStore call warns once; the service keeps running.
+--       * SubmitScore on a Descending board keeps the LARGER of the stored and
+--         the new score, so a score only ever goes up: a BEST board, never
+--         "cash now". A bad score has to be removed by hand (RemoveAsync on
+--         that board's store). IncrementScore adds a delta on the store's
+--         side (lifetime totals).
+--       * Ordered stores hold WHOLE numbers. Give a board Scale = 100 to keep
+--         hundredths (stored as floor(score * Scale), read back / Scale).
+--         Never change a Scale within a season.
+--       * A refresh reads only the top TopEntries rows, AT MOST 100 (one
+--         GetSortedAsync page). RANKS EXIST ONLY INSIDE THOSE ROWS: GetRank
+--         is nil for everyone below them, and GetScore falls back to what
+--         this server wrote or has pending for that player.
+--       * Every read and write spends this server's DataStore budget
+--         (GetSortedAsync / SetIncrementSortedAsync); the service waits while
+--         a budget is low, so a big flush can take more than one interval.
+--         PlayerState's own leaderboards (gotcha 39) spend the same budget.
+--       * A server's first read waits a random 0 to RefreshInterval (120 s)
+--         so servers started together do not read in lockstep: a new
+--         server's boards are empty for up to two minutes.
+--       * Its sync payload and displayName say "Unknown" for anyone not in this
+--         server. Read GetTop / ListenToUpdate and look names up yourself (one
+--         UserService:GetUserInfosByUserIdsAsync call takes a batch).
+--       * ActiveSeason is part of every store name. Give Studio and automated
+--         runs their own ("S1_Studio" / "S1_Test", set in Config) so they never
+--         write the live board; bumping it starts a fresh season. Ordered data
+--         stores are permanent: old seasons are never deleted. Keep
+--         "LB_{season}_{board}" within 50 characters.
+--       * Name a game module differently from it (gotcha 38). SaF's boards are
+--         GameServer.GlobalBoardsService.
+
+-- 41. THE CLIENT CALL PlayerState.GetOfflineData(userId) IS OFF UNLESS YOU
+--     TURN IT ON (v1.16.5). It used to answer any client for any userId: the
+--     whole save of any player in the server (the Server root included), and
+--     for anyone else one DataStore read per call, so a loop of ids could use
+--     up the server's read budget. Now PlayerStateClient.GetOfflineData
+--     returns nil at once, with no wait and no error, until a SERVER script
+--     sets a function that says who may ask:
+--
+--       local cfg = require(game:GetService("ReplicatedStorage")
+--           ["Frostwork Storage"].PlayerState.PlayerStateConfig) :: any
+--       cfg.Server.OfflineDataRemote = {
+--           Authorize = function(player: Player, userId: number): boolean
+--               return IsStaff(player)   -- yours; keep it quick
+--           end,
+--       }
+--
+--     Set it from a server script, never by editing PlayerStateConfig: that
+--     module sits in ReplicatedStorage, so a client can read whatever is
+--     written in it. Anything but a true answer (nil, "yes", an error, no
+--     function at all) is a no. A player gets at most ONE answer a second
+--     (checked before Authorize runs), and ids must be whole numbers from 1
+--     up to 2^53. Since v1.16.6 the answer is a COPY without the Server root,
+--     any other ServerOnlyRoots, the "session" root and any other
+--     RuntimeNonPersistentRoots, and reads of players who are NOT in this
+--     server share one cap of 30 a minute (OfflineDataRemote
+--     .MaxOfflineReadsPerMinute changes it, 1 to 600; reads of players in
+--     the server are not counted). The one-a-second limit is kept per
+--     UserId. Keep Authorize strict (staff only): every player it says yes
+--     to can still use up that shared budget. The SERVER call
+--     PlayerState.GetOfflineData(userId) is unchanged and not limited.
+--
+-- 42. THE MODELTOOLS ACTIVATION REMOTE IS CHECKED AND LIMITED, AND
+--     DeactivateModel IS NOT A LOCK (v1.16.5). A client that activates or
+--     fades in a model the server deactivated fires
+--     ModelToolsActivationRequest, and the server activates it for everyone.
+--     The server now:
+--       * ignores the request unless the root is a Model or BasePart that
+--         carries the attribute ModelTools_HasState (only the server sets it,
+--         when it deactivates a model). The Workspace, a Folder, a Player or
+--         a model the server never switched off cost nothing. Before, naming
+--         the Workspace made the server scan all of it on every request;
+--       * gives each player a budget of 30 requests at once, refilled at 10 a
+--         second (ACTIVATION_BURST and ACTIVATION_REFILL_PER_SECOND in
+--         Packages > ModelTools). A client that activates more than 30 models
+--         in one go has the rest dropped, silently: it has already shown
+--         them, but the server never activates them.
+--     Server code that calls ModelTools:ActivateModel is not limited. Any
+--     client can still ask for a model the server deactivated, because that
+--     is what the remote is for, so do not hide something behind
+--     DeactivateModel that a player must not be able to switch on, unless a
+--     server script sets ModelTools.ActivationAuthorizer = function(player,
+--     root) -> boolean (v1.16.6): it is asked after the checks above, and an
+--     error, a non-function or any answer but true means no. The budget is
+--     kept per UserId and removed when the player leaves (v1.16.6). Steal a
+--     Fossil calls ModelTools from no client and has no FW_DeactivateOnStart
+--     tag, so nothing changes there.
+--
+-- ============================================================================
