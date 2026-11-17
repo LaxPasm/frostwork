@@ -119,14 +119,18 @@ if RunService:IsServer() then
 		Stats.SERVER._SHOULD_REPLICATE = should
 	end)
 
+	Players.PlayerRemoving:Connect(function(plr: Player)
+		HasDebuggerOpened[plr.UserId] = nil
+	end)
+
 	statsRemote.OnServerEvent:Connect(function(plr: Player, header: string, ...)
-		if header == StatsRemoteHeaders.DEBUGGER_OPENED then
-			const opened = ...
-			HasDebuggerOpened[plr.UserId] = opened
+		if Stats.REPLICATE_PERMISSIONS and not Stats.REPLICATE_PERMISSIONS[plr.UserId] then
 			return
 		end
 
-		if Stats.REPLICATE_PERMISSIONS and not Stats.REPLICATE_PERMISSIONS[plr.UserId] then
+		if header == StatsRemoteHeaders.DEBUGGER_OPENED then
+			const opened = ...
+			HasDebuggerOpened[plr.UserId] = if opened == true then true else nil
 			return
 		end
 

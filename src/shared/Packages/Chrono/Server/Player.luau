@@ -93,6 +93,9 @@ Config._WaitForLock(function()
 	const ReplicateMode: "NONE" | "PLAYER_ENTITIES" | "PLAYER_CHARACTERS" = Config._GetConfig("REPLICATE_DEATHS")
 	if ReplicateMode ~= "NONE" then
 		deathRemote.OnServerEvent:Connect(function(plr, id)
+			if typeof(id) ~= "number" or id ~= id then
+				return
+			end
 			const entity = Holder.GetEntityFromId(id)
 			if not entity then
 				return
@@ -118,9 +121,9 @@ Config._WaitForLock(function()
 							humanoid.Health = 0
 						end
 					end)
+					deathRemote:FireAllClients(id)
 				end
 			end
-			deathRemote:FireAllClients(id)
 		end)
 	end
 
