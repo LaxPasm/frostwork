@@ -42,10 +42,10 @@ local SettingsService = {
 -- // Internal state
 local _definitions: { [string]: SettingDefinition } = {}
 local _presets: { [string]: PresetValues } = {}
-local _playerSettings: { [Player]: { [string]: any } } = {}
-local _changeSignals: { [Player]: { [string]: any } } = {}
-local _anyChangeSignals: { [Player]: any } = {}
-local _settingConnections: { [Player]: { any } } = {}
+local _playerSettings: { [Player]: { [string]: any } } = setmetatable({}, { __mode = "k" }) :: any
+local _changeSignals: { [Player]: { [string]: any } } = setmetatable({}, { __mode = "k" }) :: any
+local _anyChangeSignals: { [Player]: any } = setmetatable({}, { __mode = "k" }) :: any
+local _settingConnections: { [Player]: { any } } = setmetatable({}, { __mode = "k" }) :: any
 
 -- // Validation
 
@@ -239,14 +239,31 @@ function SettingsService:Start()
 		if PlayerState.IsPlayerDataReady(player) then
 			task.spawn(onPlayerReady, player)
 		else
-			local conn
-			conn = PlayerState.ProfileLoaded:Connect(function(loadedPlayer: Player)
+			local loadConn: any = nil
+			local leaveConn: any = nil
+			local function cleanUp()
+				if loadConn then
+					loadConn:Disconnect()
+					loadConn = nil
+				end
+				if leaveConn then
+					leaveConn:Disconnect()
+					leaveConn = nil
+				end
+			end
+			loadConn = PlayerState.ProfileLoaded:Connect(function(loadedPlayer: Player)
 				if loadedPlayer == player then
+					cleanUp()
 					task.spawn(onPlayerReady, player)
-					conn:Disconnect()
 				end
 			end)
-			maid:Track(conn)
+			leaveConn = Players.PlayerRemoving:Connect(function(leavingPlayer: Player)
+				if leavingPlayer == player then
+					cleanUp()
+				end
+			end)
+			maid:Track(loadConn)
+			maid:Track(leaveConn)
 		end
 	end
 
@@ -277,6 +294,8 @@ function SettingsService:Start()
 					cleanUp()
 				end
 			end)
+			maid:Track(loadConn)
+			maid:Track(leaveConn)
 		end
 	end))
 

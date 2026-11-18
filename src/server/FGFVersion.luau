@@ -1,11 +1,15 @@
 --!strict
 
 -- ============================================================
---  Frostwork Game Framework (FGF)
+--  Frostwork Game Framework (FGF) & Frostwork Addons
+--  Copyright (c) 2026 Frostwork Productions. All rights reserved.
+--  LICENSE: Proprietary - For Frostwork Productions usage only.
 -- ============================================================
 
 return {
 	Version = "1.17.1",
+	Owner = "Frostwork Productions",
+	License = "Proprietary - For Frostwork Productions usage only. All rights reserved.",
 }
 
 -- ============================================================
@@ -17,13 +21,26 @@ return {
 VERSION 1.17.1
 ==============
 
-► Core hardening and ergonomics (2026-11-17)
+► Core hardening and ergonomics (2026-11-17..2026-11-18)
+  • Proprietary licensing: added Frostwork Productions proprietary license headers and metadata
   • Packages > Chrono > Server > Receiver: OnReceive now checks that the incoming buffer is at least 4 bytes before reading the
     client tick header and before opening the debug.profilebegin("Receiver.OnReceive") scope, and verifies inside the entity packet
     loop that at least 3 header bytes plus FULL_BYTES (18) or YAW_BYTES (14) remain before deserializing. A truncated or malformed
     buffer from a client is ignored cleanly without raising an out-of-bounds buffer read error or leaving the profiler stack unbalanced
+  • Packages > Chrono > Shared > Stats + Server > Player: Stats checks REPLICATE_PERMISSIONS[plr.UserId] before handling DEBUGGER_OPENED,
+    stores boolean true/nil only, and clears HasDebuggerOpened[plr.UserId] on PlayerRemoving; Player validates typeof(id) == "number"
+    (non-NaN) on the death remote and relays deathRemote:FireAllClients(id) only when the humanoid transitions to dead
   • Services > MarketService: the built-in TestDevProduct receipt handler is now registered only in Studio and only when TestDevProduct
-    resolves in MarketCatalog; added MarketService:HasReceipt(player, purchaseId) to check Server.ProcessedReceipts without yielding
+    resolves in MarketCatalog; added MarketService:HasReceipt(player, purchaseId) to check Server.ProcessedReceipts without yielding;
+    converted _ownsCache to a weak-keyed table
+  • Services > SettingsService: _validate rejects NaN and +-math.huge on Integer settings (returning Default), SettingsSet checks
+    _definitions[key] and #valueJson <= 256 before HttpService:JSONDecode, pending ProfileLoaded listeners disconnect on early leave,
+    and per-player tables (_playerSettings, _changeSignals, _anyChangeSignals, _settingConnections) use weak keys
+  • Services > PlayerDataService, InputService, ToolEquipService, AnalyticsService, ChronoService, SeedSyncService, AIEngineService +
+    PlayerStateServer: converted per-player/per-instance caches to weak keys (__mode = "k"), disconnected PlayerDataService._listenToReady
+    on early leave, supported multi-key ActionDefinition.Bindings arrays in InputService:Init(), and tracked runtime connections in Maid
+  • Controllers > PromptController, NotificationController, SettingsController, AIEngineController: added maid:Track teardown cleanup for
+    tweens, Roact mounts, exit timers, TopbarPlus icons, folder listeners, Heartbeat, and watchdog threads
   • Frostwork Storage > PlayerReady: server PlayerReady.When(player, callback) now disconnects its ProfileLoaded listener if the player
     leaves before their profile finishes loading (closing a per-player connection leak on early leave), and both sides gain
     PlayerReady.Wait(player?) -> data?

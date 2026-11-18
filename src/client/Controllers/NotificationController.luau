@@ -133,6 +133,11 @@ function NotificationController:Start()
 			Roact.unmount(_roactHandle)
 			_roactHandle = nil
 		end
+		for id, timer in pairs(_exitTimers) do
+			pcall(task.cancel, timer)
+			_exitTimers[id] = nil
+		end
+		table.clear(_notifications)
 	end)
 
 	-- Listen to server-pushed notifications

@@ -597,18 +597,23 @@ function AIEngineController:Start()
 		end
 	end
 
+	local maid = if self._registry then self._registry:GetMaid(self) else nil
 	local function watch(folder: Instance)
-		folder.ChildAdded:Connect(function(child)
+		local addedConn = folder.ChildAdded:Connect(function(child)
 			if child:GetAttribute("IsHybrid") then
 				queueAssign(child)
 			end
 		end)
-		folder.ChildRemoved:Connect(function(child)
+		local removedConn = folder.ChildRemoved:Connect(function(child)
 			if child:GetAttribute("IsHybrid") then
 				pending[child] = nil
 				scheduleReap()
 			end
 		end)
+		if maid then
+			maid:Track(addedConn)
+			maid:Track(removedConn)
+		end
 		for _, child in ipairs(folder:GetChildren()) do
 			if child:GetAttribute("IsHybrid") then
 				queueAssign(child)
@@ -621,7 +626,7 @@ function AIEngineController:Start()
 
 	-- Local agents' behaviours (M5).
 	local tickAcc = 0
-	RunService.Heartbeat:Connect(function(dt)
+	local hbConn = RunService.Heartbeat:Connect(function(dt)
 		if #LocalList == 0 then
 			tickAcc = 0
 			return
@@ -634,9 +639,12 @@ function AIEngineController:Start()
 			tickLocalAgents(step)
 		end
 	end)
+	if maid then
+		maid:Track(hbConn)
+	end
 
 	-- Watchdog: resize the pool, re-assign untagged ghosts and clean up drained workers twice a second.
-	task.spawn(function()
+	local watchdogThread = task.spawn(function()
 		while agentsFolder.Parent do
 			task.wait(0.5)
 			RenderWorkerPool:ReconcileWorkerCount()
@@ -653,6 +661,9 @@ function AIEngineController:Start()
 			reapOrphanedClientRigs()
 		end
 	end)
+	if maid then
+		maid:Track(watchdogThread)
+	end
 end
 
 -- ============================================================

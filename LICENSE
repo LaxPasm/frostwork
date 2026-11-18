@@ -1,0 +1,19 @@
+PROPRIETARY LICENSE — FROSTWORK PRODUCTIONS USAGE ONLY
+
+Copyright (c) 2026 Frostwork Productions. All rights reserved.
+
+The Frostwork Game Framework (FGF) and Frostwork Addons (including all associated
+services, controllers, modules, UI kits, particle systems, AI engine components,
+tooling, and documentation) are proprietary software owned exclusively by
+Frostwork Productions.
+
+USAGE RESTRICTION:
+This software is licensed solely for internal use by Frostwork Productions and
+authorized Frostwork Productions experiences. No person or entity outside
+Frostwork Productions is permitted to use, copy, modify, merge, publish,
+distribute, sublicense, sell, or otherwise exploit any portion of the Frostwork
+Game Framework or Frostwork Addons without prior written authorization from
+Frostwork Productions.
+
+Third-party open-source packages bundled under `Frostwork Storage > Packages`
+retain their respective original licenses and copyright notices.

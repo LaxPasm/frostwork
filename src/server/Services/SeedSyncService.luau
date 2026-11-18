@@ -5,7 +5,7 @@ local RunService = game:GetService("RunService")
 
 local FrostworkStorage = ReplicatedStorage:WaitForChild("Frostwork Storage")
 local Packages = FrostworkStorage:WaitForChild("Packages")
-
+local Registry = require(Packages:WaitForChild("Registry"))
 local Maid = require(Packages:WaitForChild("Registry"):WaitForChild("Core"):WaitForChild("Maid"))
 
 local SeedSyncService = {
@@ -16,6 +16,7 @@ local SeedSyncService = {
 }
 
 function SeedSyncService:Init()
+    local maid = Registry:GetMaid(self)
     local SeedVal = Instance.new("NumberValue")
     SeedVal.Name = "SeedValue"
     SeedVal.Value = time()
@@ -23,14 +24,21 @@ function SeedSyncService:Init()
 
     local LastUpdate = time()
 
-    self.Maid:Track(RunService:BindToSimulation(function(_deltaTime)
+    local conn = RunService:BindToSimulation(function(_deltaTime)
 		local CurrentTime = time()
 		
         if CurrentTime - LastUpdate < SeedSyncService.UpdateInterval then return end
 
         LastUpdate = CurrentTime
         SeedVal.Value = CurrentTime
-    end))
+    end)
+    self.Maid:Track(conn)
+    maid:Track(conn)
+    maid:Track(function()
+        if SeedVal.Parent then
+            SeedVal:Destroy()
+        end
+    end)
 end
 
 return SeedSyncService

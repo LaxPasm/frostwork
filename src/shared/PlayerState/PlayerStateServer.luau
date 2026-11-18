@@ -191,10 +191,10 @@ if CONFIG.Leaderboard then
 	end
 end
 
-local replicas: { [Player]: ReplicaInstance } = {}
-local profiles: { [Player]: ProfileStoreProfile } = {}
-local loadedProfileUserIds: {[Player]: number} = {}
-local mutationBlockedByPlayer: {[Player]: boolean} = {}
+local replicas: { [Player]: ReplicaInstance } = setmetatable({}, { __mode = "k" }) :: any
+local profiles: { [Player]: ProfileStoreProfile } = setmetatable({}, { __mode = "k" }) :: any
+local loadedProfileUserIds: {[Player]: number} = setmetatable({}, { __mode = "k" }) :: any
+local mutationBlockedByPlayer: {[Player]: boolean} = setmetatable({}, { __mode = "k" }) :: any
 local initInFlight: {[number]: boolean} = {}
 local profileStore: ProfileStoreInstance
 local leaderboardPeriodicStarted = false
@@ -214,7 +214,7 @@ local GetPathKeys = PathCacheModule.GetPathKeys
      is started, the session is only ended once they have all returned (or RELEASE_HOOK_TIMEOUT has passed), and
      reads and writes for a releasing player go straight to its profile even though the Player is gone. ]]
 local RELEASE_HOOK_TIMEOUT = 5
-local releasing: {[Player]: boolean} = {}
+local releasing: {[Player]: boolean} = setmetatable({}, { __mode = "k" }) :: any
 
 local function _SpawnListeners(signal: any, threads: {thread}, player: Player, data: PlayerData)
 	local item = signal.head

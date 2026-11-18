@@ -200,6 +200,7 @@ function AIEngineService:Start()
 		return
 	end
 	self._running = true
+	local maid = if self._registry then self._registry:GetMaid(self) else nil
 
 	-- Characters that already exist (OnCharacterAdded below handles every later spawn).
 	for _, player in ipairs(Players:GetPlayers()) do
@@ -208,7 +209,7 @@ function AIEngineService:Start()
 		end
 	end
 
-	local UseTimers: { [Instance]: number } = {}
+	local UseTimers: { [Instance]: number } = setmetatable({}, { __mode = "k" }) :: any
 	local RandomSeed = Random.new()
 	local InUseTag = AIEngine.Tags.InUse
 	local AgentTag = AIEngine.Tags.Agent
@@ -222,15 +223,19 @@ function AIEngineService:Start()
 	for _, object in ipairs(CollectionService:GetTagged(InUseTag)) do
 		trackInUse(object)
 	end
-	CollectionService:GetInstanceAddedSignal(InUseTag):Connect(trackInUse)
-	CollectionService:GetInstanceRemovedSignal(InUseTag):Connect(function(object)
+	local addedConn = CollectionService:GetInstanceAddedSignal(InUseTag):Connect(trackInUse)
+	local removedConn = CollectionService:GetInstanceRemovedSignal(InUseTag):Connect(function(object)
 		UseTimers[object] = nil
 	end)
+	if maid then
+		maid:Track(addedConn)
+		maid:Track(removedConn)
+	end
 
 	local secondaryTimer = time()
 	local rebalanceTimer = time()
 
-	RunService.Heartbeat:Connect(function()
+	local hbConn = RunService.Heartbeat:Connect(function()
 		local now = time()
 		if now - secondaryTimer > AIEngineConfig:Get("SecondaryInterval") then
 			secondaryTimer = now
@@ -265,8 +270,10 @@ function AIEngineService:Start()
 			debug.profileend()
 		end
 	end)
+	if maid then
+		maid:Track(hbConn)
+	end
 end
-
 -- FGF player hook: every character joins AIPlayer, including parts added later (accessories, tools).
 function AIEngineService:OnCharacterAdded(_player: Player, character: Model)
 	if not self._running then

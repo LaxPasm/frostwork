@@ -61,7 +61,7 @@ local ChronoService = {
 	Priority = 1000,
 	Chrono = nil :: any,
 	_running = false,
-	_tracked = {} :: { [Instance]: Tracked },
+	_tracked = setmetatable({}, { __mode = "k" }) :: { [Instance]: Tracked },
 	_warned = {} :: { [string]: boolean },
 	_stats = { tracked = 0, untracked = 0, driftBlocked = 0, driftMax = 0 },
 }

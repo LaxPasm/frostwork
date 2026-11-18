@@ -93,6 +93,17 @@ function PromptController:Start()
 	})
 
 	self._roactHandle = Roact.mount(element, promptLayer)
+	maid:Track(function()
+		self:_cancelFadeTween()
+		if self._roactHandle then
+			Roact.unmount(self._roactHandle)
+			self._roactHandle = nil
+		end
+		if fadeDriver.Parent then
+			fadeDriver:Destroy()
+		end
+		self._fadeDriver = nil
+	end)
 
 	if self._registry then
 		PromptTester.Bind(self._registry)

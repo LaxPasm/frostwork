@@ -1,5 +1,7 @@
-	-- ============================================================================
+-- ============================================================================
 --  FROSTWORK GAME FRAMEWORK (FGF) v1.17.1 - ARCHITECTURE GUIDE
+--  Copyright (c) 2026 Frostwork Productions. All rights reserved.
+--  LICENSE: Proprietary - For Frostwork Productions usage only (FGF & Frostwork Addons).
 -- ============================================================================
 --
 --  THIS SCRIPT DOES NOTHING. It is documentation only.

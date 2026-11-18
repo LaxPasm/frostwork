@@ -33,13 +33,35 @@ local function _listenToReady(player: Player, callback: ReadyCallback)
 		return { Disconnect = function() end }
 	end
 
-	local conn = PlayerState.ProfileLoaded:Connect(function(loadedPlayer: Player, data: SessionData)
+	local loadConn: any = nil
+	local leaveConn: any = nil
+	local function cleanUp()
+		if loadConn then
+			loadConn:Disconnect()
+			loadConn = nil
+		end
+		if leaveConn then
+			leaveConn:Disconnect()
+			leaveConn = nil
+		end
+	end
+	loadConn = PlayerState.ProfileLoaded:Connect(function(loadedPlayer: Player, data: SessionData)
 		if loadedPlayer == player then
+			cleanUp()
 			callback(data)
 		end
 	end)
+	leaveConn = Players.PlayerRemoving:Connect(function(leavingPlayer: Player)
+		if leavingPlayer == player then
+			cleanUp()
+		end
+	end)
 
-	return conn
+	return {
+		Disconnect = function()
+			cleanUp()
+		end,
+	}
 end
 
 -- // Lifecycle
@@ -49,7 +71,7 @@ function PlayerDataService:Init(registry: typeof(Registry), _path: string)
 end
 
 function PlayerDataService:Start()
-	local maid = Registry:GetMaid(self)
+	local maid = (self._registry or Registry):GetMaid(self)
 
 	-- Handle players already in-game (studio hot-reload)
 	for _, player in ipairs(Players:GetPlayers()) do

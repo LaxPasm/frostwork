@@ -148,14 +148,27 @@ end
 
 function SettingsController:Start()
 	local maid = self._registry:GetMaid(self)
-
 	-- Create main settings icon
 	local mainIcon = TopbarPlus.new()
 	mainIcon:setName("SettingsMenu")
 	mainIcon:setLabel("Settings")
 	mainIcon:setRight()
 	self._mainIcon = mainIcon
-
+	maid:Track(function()
+		for k, icon in pairs(self._settingIcons) do
+			pcall(function()
+				icon:destroy()
+			end)
+			self._settingIcons[k] = nil
+		end
+		if self._mainIcon then
+			pcall(function()
+				self._mainIcon:destroy()
+			end)
+			self._mainIcon = nil
+		end
+		self._initialized = false
+	end)
 	-- Request definitions from server (values come via PlayerState replication)
 	NetworkBridge.SettingsRequest:FireServer()
 

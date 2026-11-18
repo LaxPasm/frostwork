@@ -1,4 +1,5 @@
 --!strict
+-- Frostwork Game Framework — Proprietary (Frostwork Productions usage only. All rights reserved.)
 
 -- // Game Services Import
 local ReplicatedStorage = game:GetService("ReplicatedStorage")

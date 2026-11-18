@@ -4,7 +4,7 @@ A single-registry, lifecycle-driven Roblox game framework written in `--!strict`
 
 Write small `...Service` and `...Controller` modules; Frostwork discovers them automatically, runs their lifecycle in deterministic `Priority` order, replicates and persists player data through **PlayerState** (ProfileStore + Replica), multiplexes all networking over **NetworkBridge** (QuickNet), interpolates player and NPC movement via **Chrono**, and runs parallel NPC navigation/rendering through the optional **AI Engine 4.1**.
 
-> **License — TODO:** No license file is included yet. Add a `LICENSE` file before flipping this repository public.
+> **License:** Proprietary — Copyright (c) 2026 Frostwork Productions. For Frostwork Productions usage only. See [LICENSE](LICENSE).
 
 ---
 

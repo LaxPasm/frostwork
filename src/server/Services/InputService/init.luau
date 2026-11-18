@@ -249,7 +249,7 @@ function InputService:Init()
     for ContextName, ActionsTable in pairs(InputMapDefinition) do
         if typeof(ActionsTable) == "table" then
             for ActionName, ActionDefinition in pairs(ActionsTable) do
-                if typeof(ActionDefinition) == "table" and ActionDefinition.Type ~= nil and ActionDefinition.Binding ~= nil then
+                if typeof(ActionDefinition) == "table" and ActionDefinition.Type ~= nil and (ActionDefinition.Binding ~= nil or ActionDefinition.Bindings ~= nil) then
                     CreateInputInMap(InputFolder, ContextName, ActionName, ActionDefinition :: InputData)
                 end
             end
