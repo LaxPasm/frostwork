@@ -665,9 +665,9 @@ Chrono v2.2.1 Started.
 
 <!-- ============================== DATA ============================== -->
 <section id="saves">
-  <span class="eyebrow"><i></i>Server and client · player data</span>
+  <span class="eyebrow"><i></i>Server and client · player data <span class="chip new">2.0</span></span>
   <h2>Where a value goes when you set it</h2>
-  <p class="lede">PlayerState saves each player's data with ProfileStore and mirrors it to their own client with Replica. The root a key sits under decides where it goes: normal keys save and replicate, <code>Server</code> saves but never leaves the server, <code>session</code> replicates but never saves. Which store it saves to depends on who is running the server.</p>
+  <p class="lede"><code>PlayerData</code> (powered by <b>Scribe v2.7.0</b> + typed schema in <code>GameStorage › Data › PlayerDataConfig</code>) session-locks each player's profile, saves it to DataStore, and streams delta diffs to their client. Field visibility zones decide where each root goes: normal fields save and replicate, <code>Scribe.ServerOnly(...)</code> (<code>Server</code>) saves on the server and never leaves it, and <code>Scribe.SessionOnly(...)</code> (<code>session</code>) replicates to the owner without saving.</p>
   <figure class="fig" style="margin-top:16px">
     <div class="bar top">
       <div class="ctl">
@@ -679,17 +679,17 @@ Chrono v2.2.1 Started.
         <button type="button" data-store="live" aria-pressed="true">Live server</button>
         <button type="button" data-store="studio" aria-pressed="false">Studio Play</button>
         <button type="button" data-store="test" aria-pressed="false">Automated test</button>
-        <button type="button" data-store="testing" aria-pressed="false">Scope "Testing"</button>
+        <button type="button" data-store="testing" aria-pressed="false">MockMode</button>
       </div>
     </div>
-    <div class="stage"><svg id="data-svg" viewBox="0 0 900 360" role="img" aria-label="Stores on the left, the server's profile with three roots in the middle, the client copy on the right"></svg></div>
+    <div class="stage"><svg id="data-svg" viewBox="0 0 900 360" role="img" aria-label="Stores on the left, the server's Scribe profile with three visibility zones in the middle, the client copy on the right"></svg></div>
     <div class="bar"><span class="readout" id="data-readout"></span></div>
   </figure>
-  <div class="code"><span class="lang">Luau · server</span><pre><code class="language-lua">PlayerReady.When(player, function(data)       -- the profile has loaded
-	PlayerState.Set(player, "Cash", 100)          -- saves and replicates
-	PlayerState.SetPath(player, "Server.Flags.Seen", true)  -- saves, never replicates
+  <div class="code"><span class="lang">Luau · server</span><pre><code class="language-lua">PlayerReady.When(player, function(data)       -- Scribe profile is loaded &amp; session-locked
+	PlayerData.Set(player, "Cash", 100)           -- saves and delta-replicates
+	PlayerData.SetPath(player, "Server.Flags.Seen", true) -- ServerOnly: saves, never replicates
 end)</code></pre></div>
-  <div class="callout note"><span class="chip info">1.16.1</span><p>Each server write saves to the profile first and updates the client copy second, so an <code>OnChanged</code> callback on the server runs inside the write and reads the new value.</p></div>
+  <div class="callout note"><span class="chip new">2.0.0</span><p>Scribe v2.7.0 validates writes against your schema, batches network deltas per frame, and ships native <code>Leaderboards</code>, idempotent <code>TryHandleReceipt</code>, persistent <code>OnCooldown</code>, and atomic two-player <code>Server.Exchange</code>.</p></div>
 </section>
 
 <!-- ============================== SIGNALS + MAIDS ============================== -->
@@ -707,7 +707,7 @@ end)</code></pre></div>
 <section id="screens">
   <span class="eyebrow r"><i></i>Building blocks · UI stack</span>
   <h2>One ScreenGui, fixed layers</h2>
-  <p class="lede">All framework UI mounts into one ScreenGui, <code>FrostworkGui</code>, with full-screen layers at fixed ZIndexes, so nothing fights over order. Toasts, purchase confetti, GUI particles and the F3 debug panel each have their own floor. The UI Effect Kit adds motion to GUI that other code built, and only while it is on screen.</p>
+  <p class="lede">All framework UI mounts into one ScreenGui, <code>FrostworkGui</code>, with full-screen layers at fixed ZIndexes and <b>React-Lua 17</b> roots (<code>Packages.React</code>, <code>Packages.ReactRoblox</code>, <code>FrostworkGui.MountReact</code>), so nothing fights over order. Toasts, purchase confetti, GUI particles and the F3 debug panel each have their own floor. The UI Effect Kit adds motion to GUI that other code built, and only while it is on screen.</p>
   <div class="split" style="margin-top:16px">
     <figure class="fig" style="margin:0">
       <div class="stage">
@@ -774,7 +774,7 @@ end)</code></pre></div>
   <h2>Optional packages that plug themselves in</h2>
   <div class="split" style="margin-top:12px">
     <div>
-      <p class="lede">A separate shelf, <b>Frostwork Addons</b>, holds optional packages that sit beside the framework instead of inside it. Rojo or one paste creates a folder named <code>Frostwork Addons</code> in ReplicatedStorage, ServerScriptService, StarterPlayerScripts and (for Loading Screen) ReplicatedFirst. The boot scripts find the services by name, saved data goes under <code>Server.Addons</code> in PlayerState, and no Frostwork file or data template is edited. A framework upgrade swaps the <code>Frostwork *</code> folders and leaves the addons alone.</p>
+      <p class="lede">A separate shelf, <b>Frostwork Addons</b>, holds optional packages that sit beside the framework instead of inside it. Rojo or one paste creates a folder named <code>Frostwork Addons</code> in ReplicatedStorage, ServerScriptService, StarterPlayerScripts and (for Loading Screen) ReplicatedFirst. The boot scripts find the services by name, saved data goes under <code>Server.Addons</code> via <code>Frostwork Storage.PlayerData</code> (Scribe v2.7.0 <code>Scribe.ServerOnly</code>), and no Frostwork file is edited. A framework upgrade swaps the <code>Frostwork *</code> folders and leaves the addons alone.</p>
       <ul>
         <li><b>Marble Bag</b>: luck that is not purely luck. Each miss takes a false marble out of the bag, so the next draw is better, and a hit refills it.</li>
         <li><b>Loot Table</b>: drops with tables inside tables. <b>Weighted</b> rolls one die over all the weights; <b>Cascade</b> tries entries rarest first. Luck, conditions, pity, exact odds.</li>
@@ -805,7 +805,7 @@ end)</code></pre></div>
         <li><b>Training Pad</b> (<code>TrainingPad</code>): simulator training-station bounds checks (<code>IsOver</code>, <code>DockCFrame</code>), discrete whole-number step gains, an AFK reconnect rate multiplier and diminishing logarithmic walk-speed and animation curves.</li>
       </ul>
       <p><a class="btn primary" href="https://claude.ai/artifact/TnKDYShDkiyoh2StUosADA" style="text-decoration:none;display:inline-block">Open Frostwork Addons</a></p>
-      <p class="small muted">Frostwork Addons v1.5.0 (28 packages, 74 modules): 8,003 assertions across 50 standalone Luau CLI suites, plus 821 checks in real Studio play sessions (Levels and XP 63/63, Achievements and Titles 94/94, Redeem Codes 67/67, Purchases 48/48, Throttle 39/39, Events 37/37, Onboarding 61/61, Migrations 56/56, Offline Earnings 49/49, and Settings 66/69 with the three test-side misses since fixed; the five v1.5.0 UI, preload, reveal and training packages were extracted from Steal a Dinosaur's live shop, HUD and training stations). Shop, Analytics and Loading Screen were not run in those earlier sessions, and the live Roblox badge API was not called. Install scripts, Rojo mapping, live demos and full docs are on that page.</p>
+      <p class="small muted">Frostwork Addons v1.6.0 (28 packages, 74 modules, migrated to Scribe v2.7.0 <code>PlayerData</code> for FGF 2.0+): 8,027 assertions across 50 standalone Luau CLI suites, plus 821 checks in real Studio play sessions (Levels and XP 63/63, Achievements and Titles 94/94, Redeem Codes 67/67, Purchases 48/48, Throttle 39/39, Events 37/37, Onboarding 61/61, Migrations 56/56, Offline Earnings 49/49, and Settings 66/69 with the three test-side misses since fixed; the five v1.5.0 UI, preload, reveal and training packages were extracted from Steal a Dinosaur's live shop, HUD and training stations). Shop, Analytics and Loading Screen were not run in those earlier sessions, and the live Roblox badge API was not called. Install scripts, Rojo mapping, live demos and full docs are on that page.</p>
     </div>
     <figure class="fig" style="margin:0"><div class="stage"><canvas id="addons-canvas" width="520" height="260" role="img" aria-label="Five modules fly from a crate into ReplicatedStorage, ServerScriptService and StarterPlayerScripts, and the Registry finds three of them by name"></canvas></div><figcaption class="bar"><span class="cap">Teal: shared. Blue: server. Orange: client. Nothing inside a Frostwork folder is touched.</span></figcaption></figure>
   </div>
@@ -817,8 +817,8 @@ end)</code></pre></div>
   <h2>Twenty-one versions, Play-verified end-to-end</h2>
   <p class="lede">FGF 2.0.0 unifies player persistence, typed replication, leaderboards, monetization receipts, and atomic escrow trading on <b>Scribe v2.7.0</b> (<code>Frostwork Storage.PlayerData</code> + <code>GameStorage.Data.PlayerDataConfig</code>), and FGF 1.18.0 upgrades all built-in UI components and controllers to <b>React-Lua 17</b> (<code>Packages.React</code>, <code>Packages.ReactRoblox</code>, <code>FrostworkGui.MountReact</code>), retiring legacy <code>PlayerState</code> and <code>Roact</code>.</p>
   <ol class="vstrip">
-    <li class="now"><span class="v">2.0.0</span><p>Migrated player data &amp; replication to Scribe v2.7.0 (PlayerData, PlayerDataConfig socket, PlayerReady); retired legacy PlayerState.</p></li>
-    <li><span class="v">1.18.0</span><p>Installed React-Lua 17 (Packages.React, ReactRoblox, FrostworkGui.MountReact); migrated built-in UI &amp; retired legacy Roact.</p></li>
+    <li class="now"><span class="v"><a href="#rel-2-0-0">2.0.0</a></span><p>Migrated player data &amp; replication to Scribe v2.7.0 (PlayerData, PlayerDataConfig socket, PlayerReady); Frostwork Addons v1.6.0; retired legacy PlayerState.</p></li>
+    <li><span class="v"><a href="#rel-1-18-0">1.18.0</a></span><p>Installed React-Lua 17 (Packages.React, ReactRoblox, FrostworkGui.MountReact); migrated built-in UI &amp; retired legacy Roact.</p></li>
     <li><span class="v"><a href="#rel-1-17-1">1.17.1</a></span><p>Hardens Chrono remotes, MarketService, SettingsService and PlayerReady; adds TryGet and PlayerReady.Wait.</p></li>
     <li><span class="v"><a href="#rel-1-17-0">1.17.0</a></span><p>LeaderboardService moves from Firebase to Roblox OrderedDataStores. No secret ships in the place file.</p></li>
     <li><span class="v"><a href="#rel-1-16-8">1.16.8</a></span><p>TopbarPlus updated from v3.4.0 to v3.5.0. No game code changed.</p></li>
@@ -857,7 +857,7 @@ end)</code></pre></div>
   <div class="starts" style="margin-top:14px">
     <div>
       <h4>1 · Import the three folders, make the three sockets</h4>
-      <p class="small">Keep the Frostwork names exactly. Make empty Folders <code>GameServer</code>, <code>GameStorage</code> and <code>GameClient</code>. Then sweep the previous game's five config files (DefaultData, PlayerStateConfig, NetworkBridge, Analytics config, MarketCatalog).</p>
+      <p class="small">Keep the Frostwork names exactly. Make empty Folders <code>GameServer</code>, <code>GameStorage</code> and <code>GameClient</code>. Create <code>GameStorage › Data › PlayerDataConfig</code> (your Scribe schema + DataStore name) and sweep NetworkBridge, Analytics config, and MarketCatalog.</p>
     </div>
     <div>
       <h4>2 · Write a service</h4>
@@ -889,7 +889,7 @@ return HelloService</code></pre></div>
     <div>
       <span class="eyebrow"><i></i>For developers and AI agents</span>
       <h2 id="ref-title">Technical reference</h2>
-      <p>Everything the diagrams leave out: the quick start in full, the tree, boot and lifecycle rules, the complete networking, Chrono, AI Engine and PlayerState APIs, signals, simulations, the UI stack, server-authority facts, every built-in, copy-ready recipes, the full API reference, packages, traps, the changelog, and rules for AI agents with a copyable brief and a JSON fact sheet.</p>
+      <p>Everything the diagrams leave out: the quick start in full, the tree, boot and lifecycle rules, the complete networking, Chrono, AI Engine, PlayerData (Scribe v2.7.0) and React-Lua 17 UI APIs, signals, simulations, server-authority facts, every built-in, copy-ready recipes, the full API reference, packages, traps, the changelog, and rules for AI agents with a copyable brief and a JSON fact sheet.</p>
       <div class="keys"><span>Quick start</span><span>Tree</span><span>Boot</span><span>Lifecycle</span><span>Networking</span><span>Chrono</span><span>AI Engine</span><span>Player data</span><span>Signals</span><span>Simulations</span><span>UI</span><span>Authority</span><span>Built-ins</span><span>Recipes</span><span>API</span><span>Packages</span><span>Gotchas</span><span>Changelog</span><span>For AI agents</span></div>
     </div>
     <button type="button" class="btn primary" id="ref-toggle" aria-expanded="false" aria-controls="ref-body">Open the reference</button>
@@ -910,27 +910,37 @@ return HelloService</code></pre></div>
       <p>They do not ship with the framework, so make three empty Folders yourself: <code>GameServer</code> in ServerScriptService, <code>GameStorage</code> in ReplicatedStorage, <code>GameClient</code> in StarterPlayerScripts.</p>
     </li>
     <li>
-      <h4>Sweep what the previous game left behind</h4>
-      <p>Five files belong to whichever game the framework came from. Edit them before the first playtest that signs a player in.</p>
-      <details class="more"><summary>The five files and a minimal starting point</summary><div class="body">
+      <h4>Create <code>GameStorage › Data › PlayerDataConfig</code> and sweep game configs</h4>
+      <p>Your player-data schema and DataStore name live in your own socket at <code>GameStorage › Data › PlayerDataConfig</code> (since 2.0.0), alongside three game-owned config modules in Frostwork.</p>
+      <details class="more"><summary>The config files and a minimal <code>PlayerDataConfig</code></summary><div class="body">
         <div class="tbl"><table>
           <tr><th>File</th><th>What to change</th></tr>
-          <tr><td><code>PlayerState › PlayerStateConfig</code></td><td>DataStore <code>Name</code> and <code>Scope</code>. <code>"Testing"</code> uses an in-memory mock; any other string saves for real on live servers. Studio saves to its own store and automated tests stay on mock (<a href="#data">Player data</a>, 1.12).</td></tr>
-          <tr><td><code>PlayerState › DefaultData</code></td><td>Replace the old data template with yours.</td></tr>
+          <tr><td><code>GameStorage › Data › PlayerDataConfig</code></td><td>Typed Scribe v2.7.0 <code>Schema</code>, <code>DataStoreName</code>, <code>StudioSaves</code> (saves to <code>Name .. "_Studio"</code> in Studio Play; automated tests use <code>MockMode</code>), optional <code>Migrations</code> and <code>Leaderboards</code> (<a href="#data">Player data</a>, 2.0).</td></tr>
           <tr><td><code>NetworkBridge</code></td><td>Delete the old game's events. Keep the 10 framework events.</td></tr>
           <tr><td><code>AnalyticsService › Config</code></td><td>Onboarding steps, funnels and currencies.</td></tr>
-          <tr><td><code>MarketCatalog</code></td><td>Product and game pass ids belong to one experience. <code>TestDevProduct</code> is a framework placeholder.</td></tr>
+          <tr><td><code>MarketCatalog</code></td><td>Product and game pass ids belong to one experience. <code>TestDevProduct</code> is a Studio-only placeholder.</td></tr>
         </table></div>
         <p class="small muted"><code>ChronoConfig</code> is framework configuration, not game-owned: keep it, and only add entity types your game needs (<a href="#chrono">Chrono</a>).</p>
-        <p>The smallest template the built-ins accept:</p>
-        <div class="code"><span class="lang">Luau · DefaultData</span><pre><code class="language-lua">return {
-	Cash = 0,
-	Server = {
-		Analytics = { Onboarding = {} },          -- AnalyticsService needs this
-		ProcessedReceipts = {},                   -- MarketService needs this
+        <p>The smallest <code>PlayerDataConfig</code> the built-ins and Frostwork Addons accept:</p>
+        <div class="code"><span class="lang">Luau · GameStorage › Data › PlayerDataConfig</span><pre><code class="language-lua">local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Scribe = require(ReplicatedStorage["Frostwork Storage"].Packages.Scribe)
+local t = Scribe.t
+
+return {
+	DataStoreName = "MyGame_PlayerData_v1",
+	StudioSaves = true,
+	SchemaVersion = 1,
+	Schema = {
+		SchemaVersion = t.Number(1),
+		Cash = t.Number(0),
+		Settings = t.Map(t.String(), t.Any(), {}),
+		Server = Scribe.ServerOnly(t.Struct({
+			Analytics = t.Struct({ Onboarding = t.Map(t.String(), t.Boolean(), {}) }),
+			ProcessedReceipts = t.Array(t.String(), {}),
+			Addons = t.Map(t.String(), t.Any(), {}),
+		})),
+		session = Scribe.SessionOnly(t.Map(t.String(), t.Any(), {})),
 	},
-	session = {},                                 -- replicates, never saves
-	Settings = {},                                -- SettingsService needs this
 }</code></pre></div>
       </div></details>
     </li>
@@ -972,9 +982,10 @@ return HelloService</code></pre></div>
   <p>The framework is three folders. Game code goes into three sockets next to them. Nothing inside a Frostwork folder should hold game code, except the configuration files listed in the quick start.</p>
   <div class="code"><span class="lang">Explorer</span><pre class="tree">ReplicatedStorage
 ├─ Frostwork Storage          <span class="c">shared framework code</span>
-│  ├─ Packages/               <span class="c">Registry, QuickNet, Signal, Maid, Roact, Iris, Chrono, ...</span>
-│  ├─ PlayerState/            <span class="c">ProfileStore + Replica data layer, DefaultData, PlayerStateConfig</span>
-│  ├─ Components/UIComponents <span class="c">Roact UI, FrostworkGui, Iris debug suite</span>
+│  ├─ Packages/               <span class="c">Registry, QuickNet, Signal, Maid, Scribe, ReactLua, React, ReactRoblox, Iris, Chrono, ...</span>
+│  ├─ PlayerData              <span class="c">unified server/client Scribe v2.7.0 data facade (2.0.0)</span>
+│  ├─ PlayerReady             <span class="c">waits for Scribe profile load / client replication</span>
+│  ├─ Components/UIComponents <span class="c">React-Lua 17 UI (1.18.0), FrostworkGui, Iris debug suite</span>
 │  ├─ UIEffects/              <span class="c">Visibility gate + 8 effect modules</span>
 │  ├─ ParticleEngine/         <span class="c">GUI particles on a parallel Actor</span>
 │  ├─ Simulations/            <span class="c">predicted gameplay (none ship since 1.10)</span>
@@ -984,14 +995,14 @@ return HelloService</code></pre></div>
 │  ├─ RegistryUtil, InputUtil, MarketCatalog, Notification*, ToastParticleFX
 │  ├─ RegistryCache/          <span class="c">runtime flags, do not touch</span>
 │  └─ FRAMEWORK_GUIDE         <span class="c">a disabled Script holding the built-in docs</span>
-└─ <span class="s">GameStorage</span>                <span class="c">YOUR shared code (configs, definitions)</span>
+└─ <span class="s">GameStorage</span>                <span class="c">YOUR shared code (Data/PlayerDataConfig, Config, UI)</span>
 
 ServerScriptService
 ├─ Frostwork Server
 │  ├─ ServerServicing         <span class="c">server boot script</span>
-│  ├─ FGFVersion              <span class="c">version module (returns "1.17.1") + changelog</span>
-│  ├─ Services/               <span class="c">built-in services</span>
-│  └─ ServerPackages/         <span class="c">RobaseWrapper (kept, unused since 1.17.0), AIEngineServer (AI Engine, 1.15)</span>
+│  ├─ FGFVersion              <span class="c">version module (returns "2.0.0") + changelog</span>
+│  ├─ Services/               <span class="c">12 built-in services</span>
+│  └─ ServerPackages/         <span class="c">AIEngineServer (AI Engine, 1.15)</span>
 └─ <span class="s">GameServer</span>                 <span class="c">YOUR services: ...Service</span>
 
 StarterPlayer › StarterPlayerScripts
@@ -1007,7 +1018,7 @@ StarterPlayer › StarterPlayerScripts
     <tr><td>Client logic, input, UI</td><td><code>GameClient</code></td><td><code>SomethingController</code></td></tr>
     <tr><td>Config tables, definitions, shared helpers</td><td><code>GameStorage</code></td><td>Anything NOT ending in Service or Controller</td></tr>
     <tr><td>A remote event or function</td><td><code>Frostwork Storage › NetworkBridge</code></td><td>One line, unique name</td></tr>
-    <tr><td>Saved player data fields</td><td><code>PlayerState › DefaultData</code></td><td>A key in the template</td></tr>
+    <tr><td>Saved player data schema &amp; migrations</td><td><code>GameStorage › Data › PlayerDataConfig</code></td><td>Typed <code>Scribe.t</code> fields in <code>Schema</code></td></tr>
     <tr><td>Predicted movement-style gameplay</td><td><code>Frostwork Storage › Simulations</code></td><td><code>SomethingSimulation</code>, at any depth</td></tr>
     <tr><td>A server-moved model that must look smooth</td><td>Nowhere new: tag the model</td><td><code>ChronoEntity</code> tag (<a href="#chrono">Chrono</a>)</td></tr>
   </table></div>
@@ -1273,7 +1284,7 @@ QuickNet:SetSimulatedLag()       -- off (also: {} or all zeros)</code></pre></di
       <tr><td><code>AnalyticsFunnelStep</code></td><td>The only analytics entry a client has</td></tr>
     </table></div>
     <p class="small muted">Before 1.10.0, MarketService created a plain RemoteFunction at <code>Frostwork Storage › Market › OwnsGamePass</code>. <code>MarketOwnsGamePass</code> replaced it, and MarketService deletes the old folder if a place still has one.</p>
-    <p class="small muted"><b>Three things outside NetworkBridge</b>, so QuickNet's rate limits do not cover them. (1) Chrono's own remotes (1.11): <code>Packages › Chrono › Shared › Remotes</code>, eight of them (<code>Replicate</code>, <code>ReplicateFull</code>, <code>SafeReplicate</code>, <code>Heartbeat</code>, <code>ClientHeartbeat</code>, <code>ClientClockRelay</code>, <code>ClientLoaded</code>, <code>Death</code>). Only the package uses them, for its buffer-packed CFrames; game code never fires them. Since 1.16.7 the server checks the clock a client sends in <code>ClientHeartbeat</code> before it stores it or relays it to the other clients: a finite number from 0 to 1 billion seconds, and no further ahead of that player's last heartbeat than the server's own clock moved plus 10 seconds; since 1.17.1 <code>Receiver.OnReceive</code> also checks buffer header and packet-body lengths before reading or opening a profiler scope, <code>Stats</code> checks <code>REPLICATE_PERMISSIONS</code> before recording <code>DEBUGGER_OPENED</code>, and <code>Player</code> validates entity ids and relays <code>Death</code> only when a humanoid transitions to dead. (2) <code>ModelToolsActivationRequest</code>, a RemoteEvent in ReplicatedStorage made by the ModelTools package: a client uses it to ask the server to activate a model the server switched off. Since 1.16.5 the server ignores any root without the <code>ModelTools_HasState</code> mark and gives each player 30 requests at once, refilled at 10 a second (kept per user id since 1.16.6); since 1.16.6 a server script can set <code>ModelTools.ActivationAuthorizer</code> to accept only some requests. (3) <code>GetOfflineData</code>, a RemoteFunction under <code>PlayerState › Remotes</code>: since 1.16.5 it answers nothing unless the game sets <code>PlayerStateConfig.Server.OfflineDataRemote.Authorize</code>; since 1.16.6 the answer is a copy without the server-only and runtime-only roots, and reads of players who are not in the server share a cap of 30 a minute. A remote of your own belongs in NetworkBridge.</p>
+    <p class="small muted"><b>Three things outside NetworkBridge</b>, so QuickNet's rate limits do not cover them. (1) Chrono's own remotes (1.11): <code>Packages › Chrono › Shared › Remotes</code>, eight of them (<code>Replicate</code>, <code>ReplicateFull</code>, <code>SafeReplicate</code>, <code>Heartbeat</code>, <code>ClientHeartbeat</code>, <code>ClientClockRelay</code>, <code>ClientLoaded</code>, <code>Death</code>). Only the package uses them, for its buffer-packed CFrames; game code never fires them. Since 1.16.7 the server checks the clock a client sends in <code>ClientHeartbeat</code> before it stores it or relays it to the other clients: a finite number from 0 to 1 billion seconds, and no further ahead of that player's last heartbeat than the server's own clock moved plus 10 seconds; since 1.17.1 <code>Receiver.OnReceive</code> also checks buffer header and packet-body lengths before reading or opening a profiler scope, <code>Stats</code> checks <code>REPLICATE_PERMISSIONS</code> before recording <code>DEBUGGER_OPENED</code>, and <code>Player</code> validates entity ids and relays <code>Death</code> only when a humanoid transitions to dead. (2) <code>ModelToolsActivationRequest</code>, a RemoteEvent in ReplicatedStorage made by the ModelTools package: a client uses it to ask the server to activate a model the server switched off. Since 1.16.5 the server ignores any root without the <code>ModelTools_HasState</code> mark and gives each player 30 requests at once, refilled at 10 a second (kept per user id since 1.16.6); since 1.16.6 a server script can set <code>ModelTools.ActivationAuthorizer</code> to accept only some requests. (3) <code>Scribe</code>'s internal replication remote (2.0.0): streams typed profile initialization and frame-batched delta patches from server to owning client (<code>Scribe.ServerOnly</code> fields are stripped before transmission); legacy <code>PlayerState › Remotes › GetOfflineData</code> was retired with <code>PlayerState</code> in 2.0.0, and offline inspections run strictly server-side via <code>PlayerData.Server.InspectOffline</code> / <code>EditOffline</code>. A remote of your own belongs in NetworkBridge.</p>
   </div></details>
 </section>
 
@@ -1373,150 +1384,100 @@ local agent = AI:SpawnLocalAgent("Visitor", feetPosition, {
 
 <section id="data" class="ref-sec">
   <span class="eyebrow"><i></i>Reference</span>
-  <h2>Player data: PlayerState</h2>
-  <p>PlayerState saves each player's data with ProfileStore and mirrors it to that player's client with Replica. You edit two files: <code>DefaultData</code> (the template; a key added there appears in every profile on its next load) and <code>PlayerStateConfig</code>.</p>
+  <h2>Player data: PlayerData &amp; Scribe v2.7.0 <span class="chip new">New in 2.0</span></h2>
+  <p><code>Frostwork Storage › PlayerData</code> wraps <b>Scribe v2.7.0</b> (<code>Packages › Scribe</code>) into one unified module required by both server and client. Your game owns a single configuration module in its socket: <code>GameStorage › Data › PlayerDataConfig</code>, defining the typed schema (<code>Scribe.t</code>), DataStore name, Studio store policy, numbered migrations, and optional OrderedDataStore leaderboards.</p>
 
-  <h3>Roots decide where data goes</h3>
+  <h3>Visibility zones decide where data goes</h3>
   <div class="tbl"><table>
-    <tr><th>Root</th><th>Saved</th><th>Sent to the owner's client</th><th>Use it for</th></tr>
-    <tr><td>Any normal key (<code>Cash</code>, <code>Inventory</code>)</td><td>Yes</td><td>Yes</td><td>Everything the player may see.</td></tr>
-    <tr><td><code>Server</code></td><td>Yes</td><td><b>Never</b></td><td>Anti-cheat and economy internals.</td></tr>
-    <tr><td><code>session</code></td><td>No</td><td>Yes</td><td>Per-session state, reset on leave.</td></tr>
-    <tr><td><code>leaderstats</code></td><td colspan="3">A map of display name → data key that drives Roblox's player list. No key means no leaderstats folder.</td></tr>
+    <tr><th>Zone</th><th>Saved</th><th>Sent to the owner's client</th><th>Use it for</th></tr>
+    <tr><td>Normal field (<code>t.Number(0)</code>, <code>t.Struct(...)</code>)</td><td>Yes</td><td>Yes (delta diffs)</td><td>Cash, inventory, habitats, cosmetics, progression.</td></tr>
+    <tr><td><code>Scribe.ServerOnly(...)</code> (<code>Server</code>)</td><td>Yes</td><td><b>Never</b></td><td>Receipts, cooldowns, analytics flags, <code>Server.Addons</code>.</td></tr>
+    <tr><td><code>Scribe.SessionOnly(...)</code> (<code>session</code>)</td><td>No</td><td>Yes</td><td>Ephemeral per-session runtime state, reset on leave.</td></tr>
+    <tr><td><code>Leaderstats</code> (in <code>PlayerDataConfig</code>)</td><td colspan="3">Optional ordered list of columns bound to schema paths, or build your own <code>leaderstats</code> folder after <code>PlayerReady.When</code>.</td></tr>
   </table></div>
 
-  <h3>Read and write on the server</h3>
-  <div class="code"><span class="lang">Luau · server</span><pre><code class="language-lua">local PlayerState = require(FrostworkStorage.PlayerState.PlayerStateServer)
+  <h3>Read, write, and mutate on the server</h3>
+  <div class="code"><span class="lang">Luau · server</span><pre><code class="language-lua">local PlayerData = require(FrostworkStorage.PlayerData)
 
-PlayerState.Set(player, "Cash", 100)                  -- a top-level key
-PlayerState.SetPath(player, "Upgrades.Speed", 3)       -- nested: a dot-string...
-PlayerState.SetPath(player, { "Upgrades", "Speed" }, 3) -- ...or a table of keys (1.10)
-PlayerState.Increment(player, "Cash", 25)
-PlayerState.SetInDict(player, "Inventory", itemId, { Name = "Bat" })
+PlayerData.Set(player, "Cash", 100)                     -- top-level or dot-path
+PlayerData.SetPath(player, "Upgrades.Speed", 3)          -- dot-string or {"Upgrades", "Speed"}
+PlayerData.Increment(player, "Cash", 25)                 -- atomic numeric delta
+PlayerData.SetInDict(player, "Inventory", itemId, entry) -- dictionary insert/replace
 
-local cash = PlayerState.Get(player, "Cash")
-local speed = PlayerState.GetPath(player, "Upgrades.Speed")</code></pre></div>
+-- Multi-field table updates on nested Structs/Maps emit minimal delta patches:
+PlayerData.Mutate(player, "Index", function(idx)
+	idx.Discovered["TRex"] = true
+	idx.ClaimedSpecies["TRex"] = true
+end)
+
+local cash = PlayerData.Get(player, "Cash")
+local speed = PlayerData.GetPath(player, "Upgrades.Speed")</code></pre></div>
   <div class="callout note">
-    <span class="chip info">Fixed in 1.10</span>
-    <p>Paths accept a dot-string (<code>"a.b"</code>) or a table of keys (<code>{"a","b"}</code>), on the server and the client. <code>Set(player, "a.b", v)</code> is treated as <code>SetPath</code>. Before 1.10.0 a table threw <i>invalid argument #1 to 'sub'</i> and a dotted <code>Set</code> warned and did nothing.</p>
-  </div>
-  <div class="callout note">
-    <span class="chip info">Fixed in 1.16.1</span>
-    <p>Every server write saves to the profile first and updates the client copy second, so an <code>OnChanged</code> callback on the server runs inside the write and already sees the new value. Before 1.16.1, <code>SetPath</code>, <code>SetInDict</code>, <code>RemoveFromDict</code> and the three array writers did it the other way round and a callback read the old value. Each part of a dot-string is a string key: <code>"Items.1"</code> is not array item 1, so read the array and index it.</p>
+    <span class="chip new">2.0.0 · Scribe v2.7.0</span>
+    <p>Every server write updates the in-memory profile synchronously and fires server <code>OnChanged</code> listeners with the new value, while client delta packets coalesce once per frame. Dot-string path parts are string keys (<code>"Items.1"</code> is key <code>"1"</code>, not array index 1 — use <code>AddToArray</code> / <code>RemoveFromArray</code> / <code>UpdateArrayItem</code> or <code>Mutate</code> for arrays).</p>
   </div>
 
   <h3>Wait until the data has loaded</h3>
-  <p>A player's profile loads a moment after they join. Do not read it in <code>OnPlayerAdded</code> directly; wait with <code>PlayerReady</code>, which can be required from anywhere.</p>
-  <div class="code"><span class="lang">Luau · server</span><pre><code class="language-lua">local PlayerReady = require(FrostworkStorage.PlayerReady)
+  <p>A player's Scribe profile loads and acquires its session lock shortly after they join. Do not read it directly inside <code>OnPlayerAdded</code>; wait with <code>PlayerReady</code> on either side.</p>
+  <div class="code"><span class="lang">Luau · server or client</span><pre><code class="language-lua">local PlayerReady = require(FrostworkStorage.PlayerReady)
 
+-- Server:
 function MyService:OnPlayerAdded(player: Player)
 	PlayerReady.When(player, function(data)
-		-- safe: the profile is loaded. `data` is the live table: read it, never edit it.
-		print(player.Name, "has", data.Cash)
+		print(player.Name, "loaded with Cash =", data.Cash)
 	end)
 end
+local data = PlayerReady.Wait(player)             -- yields until loaded (nil if they leave first)
 
-PlayerReady.ForEach(function(player, data) end)   -- every loaded player, now and later
-PlayerReady.IsReady(player)                       -- true once loaded
-local data = PlayerReady.Wait(player)             -- 1.17.1: yields until loaded (nil if they leave first)</code></pre></div>
-  <div class="callout note">
-    <span class="chip info">Fixed in 1.10 · updated in 1.17.1</span>
-    <p>Older guides told you to use <code>PlayerReady.When</code> before the module existed (it came from another game), so copied code failed with "PlayerReady is nil". It ships now, on both sides (on a client, <code>PlayerReady.When(cb)</code> and <code>PlayerReady.Wait()</code> wait for the local player), and since 1.17.1 server <code>PlayerReady.When</code> disconnects its <code>ProfileLoaded</code> listener automatically if the player leaves before loading finishes. <code>PlayerDataService:ListenToReady(player, cb)</code> still works and does the same job.</p>
-  </div>
+-- Client (waits for the local player's initial Scribe snapshot):
+PlayerReady.When(function(localData)
+	print("My Cash =", localData.Cash)
+end)</code></pre></div>
 
-  <h3>Read on the client</h3>
-  <div class="code"><span class="lang">Luau · client</span><pre><code class="language-lua">local PlayerState = require(FrostworkStorage.PlayerState.PlayerStateClient)
+  <h3>Read and subscribe on the client</h3>
+  <div class="code"><span class="lang">Luau · client</span><pre><code class="language-lua">local PlayerData = require(FrostworkStorage.PlayerData)
 
-local cash = PlayerState.Get("Cash")                  -- no player argument on the client
-local speed = PlayerState.GetPath("Upgrades.Speed")
-local conn = PlayerState.OnChanged("Cash", function(new, old)
-	-- update the UI
-end)                                                  -- may return nil: guard before using it</code></pre></div>
+local cash = PlayerData.Get("Cash")               -- no player argument on the client
+local speed = PlayerData.GetPath("Upgrades.Speed")
+local conn = PlayerData.OnChanged("Cash", function(newCash, oldCash)
+	-- update UI or React state (see ReactUI.usePlayerData)
+end)</code></pre></div>
 
-  <h3>How it behaves (all changed in 1.10)</h3>
-  <ul>
-    <li><b>Reads and writes are copies.</b> <code>AutoCloneTables</code> is on: <code>Get</code>, <code>GetPath</code> and <code>GetFromDict</code> return copies, and a table you write is copied on the way in, so editing either can never change saved data behind the client's back. <code>GetAll</code> still returns the live table, for fast read-only scans. (Before: every read was the live table.)</li>
-    <li><b>Calling before the profile loads waits, and says so.</b> A read or write still yields for up to <code>DataWaitTimeout</code> (10 s), but the first one per player now warns with a traceback. Check <code>IsPlayerDataReady</code> first in code that must not yield, or use <code>PlayerReady</code>.</li>
-    <li><b>Save hooks are awaited.</b> When a player leaves or the server closes, every <code>BeforeRelease</code> / <code>BeforeSave</code> hook gets up to 5 s, and a <code>PlayerState.Set</code> inside one lands in the final save even after the Player is gone. (Before: a hook that yielded lost its writes silently.)</li>
-    <li><b>Scope <code>"Testing"</code> saves nothing.</b> It is an in-memory mock. Any other scope string uses the real DataStore on live servers, and changing the scope moves every player onto a different set of keys. Studio is split from the live store either way (next).</li>
-  </ul>
-
-  <h3>Where data is saved <span class="chip new">New in 1.12</span></h3>
-  <p>PlayerState picks one store when the server boots, from <code>PlayerStateConfig › DataStore</code>:</p>
+  <h3>Where data is saved</h3>
+  <p><code>PlayerData</code> selects the backing store automatically at server boot from <code>PlayerDataConfig</code>:</p>
   <div class="tbl"><table>
-    <tr><th>Server</th><th>Store</th><th>Why</th></tr>
-    <tr><td>Any, with Scope <code>"Testing"</code></td><td>Mock (memory)</td><td>Nothing persists. A live server on Testing prints a red error.</td></tr>
-    <tr><td>A live server</td><td>The real store, <code>DataStore.Name</code></td><td>Players' saves.</td></tr>
-    <tr><td>Studio, a developer pressing Play</td><td>A separate real store, <code>Name .. StudioStoreSuffix</code> (<code>"_Studio"</code>)</td><td><code>StudioSaves = true</code>: progress carries between your own playtests, live players are never touched, and an unpublished schema change never reaches your live profile.</td></tr>
-    <tr><td>Studio, an automated test run</td><td>Mock</td><td>The Weppy MCP harness puts <code>ServerScriptService.__MCP_TestRunner</code> (<code>TestRunnerMarker</code>) in place before anyone joins. Tests give, spend and reload profiles on purpose.</td></tr>
+    <tr><th>Environment</th><th>Backing store</th><th>Why</th></tr>
+    <tr><td><code>MockMode = true</code> (or Scope <code>"Testing"</code>)</td><td>Scribe in-memory MockStore</td><td>Nothing persists. A live server still in mock mode logs a warning.</td></tr>
+    <tr><td>Live production server</td><td><code>DataStoreName</code></td><td>Real session-locked player saves with automatic retry and BindToClose flush.</td></tr>
+    <tr><td>Studio Play (<code>StudioSaves = true</code>)</td><td><code>DataStoreName .. "_Studio"</code></td><td>Developer playtests persist across sessions without touching live player profiles.</td></tr>
+    <tr><td>Automated test run (<code>__MCP_TestRunner</code>)</td><td>Scribe in-memory MockStore</td><td>Detected automatically before players join so automated tests can grant, spend, and wipe safely.</td></tr>
   </table></div>
-  <p class="small muted"><code>StudioSaves = false</code> sends Studio back to mock; <code>StudioUsesRealData = true</code> points Studio at the live store, for inspecting real data only. The Studio store needs Game Settings › Security › "Enable Studio Access to API Services". The boot line names the store (<code>[PlayerState] Mock data (scope Production, Studio, automated test)</code> or <code>[PlayerState] Studio playtest saves to the separate store ...</code>), and <code>PlayerState.GetProfile(player).is_mock</code> tells mock from real in code.</p>
-  <div class="callout trap">
-    <span class="chip trap">Before 1.12</span>
-    <p>Studio used the live store unless Scope was <code>"Testing"</code>, so an automated test that spent cash or reloaded a profile could do it to a developer's real save. A test you run by hand, outside the harness (a plain Play with a probe script), now writes to your Studio save: run destructive tests through the harness.</p>
-  </div>
 
-  <h3>Schema migrations <span class="chip new">New in 1.12</span></h3>
-  <p>When the shape of saved data changes (a rename, a move, a new meaning), give the template a version and step old profiles up as they load. <code>PlayerState.SetMigrator</code> runs your function on a <b>copy</b> of each profile right after its session opens and before Reconcile, so it sees the profile's real age (Reconcile would fill new keys in first and hide it). Return <code>true</code> and the copy replaces the data. Return anything else, or error, and the stored data is left alone, the session ends and the player is asked to rejoin, so a half-migrated profile is never saved.</p>
-  <div class="code"><span class="lang">Luau · a GameServer service (the pattern)</span><pre><code class="language-lua">local CURRENT = 2   -- must equal DefaultData.SchemaVersion
+  <h3>Schema migrations &amp; native Scribe superpowers</h3>
+  <p>Bump <code>SchemaVersion</code> in <code>PlayerDataConfig</code> and add numbered steps under <code>Migrations = { [2] = function(raw) ... end }</code>. Scribe runs pending steps in order before schema reconciliation, and new fields with defaults are filled automatically without a migration step.</p>
+  <div class="code"><span class="lang">Luau · native Scribe v2.7.0 helpers on PlayerData</span><pre><code class="language-lua">-- 1. Idempotent Developer Product receipts (stored in Scribe receipt log):
+local status = PlayerData.TryHandleReceipt(player, receiptInfo.PurchaseId, function(doc)
+	PlayerData.Increment(player, "Cash", 5000)
+end)
 
-local STEPS = {
-	[1] = function(data)                   -- 1 -> 2
-		data.Upgrades = data.Upgrades or { Levels = {} }
-	end,
-}
+-- 2. Persistent server-authoritative cooldowns (survive reconnects):
+if PlayerData.OnCooldown(player, "DailySpin", 86400) then return end
 
-function SaveDataService:Init()           -- every Init runs before anyone loads
-	PlayerState.SetMigrator(function(data, player)
-		local version = data.SchemaVersion or 1
-		if version > CURRENT then
-			return false, "saved by a newer server"   -- refused, never downgraded
-		end
-		while version < CURRENT do
-			STEPS[version](data)
-			version += 1
-			data.SchemaVersion = version
-		end
-		return true
-	end)
-end</code></pre></div>
-  <p class="small muted">A new key with a default needs no step: Reconcile fills it in. Steal a Fossil keeps its steps in <code>GameServer › DataMigrations</code> (schema 3: whole-number Speed) and sets the migrator from <code>SaveDataService:Init</code>.</p>
-  <div class="callout note">
-    <span class="chip new">Fixed in 1.12</span>
-    <p>When a profile's session is lost while its player is still in the server, PlayerState reopens it two seconds later through the same path as a join, so migrations run, and arms it like the first. Before 1.12.0 only the first profile was armed: a second lost session left the player on a dead profile that silently stopped saving. <code>PlayerState.ProfileLoaded</code> fires again for the reopened profile, so a service must handle every one, never one per join (see Gotchas).</p>
-  </div>
+-- 3. Atomic two-player escrow trade (rolls back both profiles if fn returns false or throws):
+local ok = PlayerData.Server.Exchange(playerA, playerB, function(dataA, dataB)
+	-- swap items atomically across both session-locked documents
+	return true
+end)</code></pre></div>
 
-  <details class="more"><summary>Server API, complete</summary><div class="body">
+  <details class="more"><summary>Server &amp; Client API summary</summary><div class="body">
     <div class="tbl"><table>
-      <tr><th>Group</th><th>Functions (all take <code>player</code> first)</th></tr>
-      <tr><td>Values</td><td><code>Get(key)</code>, <code>Set(key, v)</code>, <code>GetPath(path)</code>, <code>SetPath(path, v)</code>, <code>Increment(path, n?)</code>, <code>Decrement(path, n?)</code>, <code>SetValues(map)</code></td></tr>
-      <tr><td>Batches</td><td><code>BatchSetValues(ops)</code>, <code>BatchUpdateValues(ops)</code>, <code>FlushBatch()</code></td></tr>
-      <tr><td>Arrays</td><td><code>AddToArray(path, item)</code>, <code>RemoveFromArray(path, index)</code>, <code>UpdateArrayItem(path, index, item)</code></td></tr>
-      <tr><td>Dictionaries</td><td><code>SetInDict(path, key, v)</code>, <code>GetFromDict(path, key)</code>, <code>RemoveFromDict(path, key)</code></td></tr>
-      <tr><td>Watching</td><td><code>OnChanged(pathOrKey, cb(new, old, info))</code></td></tr>
-      <tr><td>Access</td><td><code>GetAll()</code>, <code>GetProfile()</code>, <code>GetReplica()</code>, <code>IsPlayerDataReady()</code>, <code>SaveData()</code></td></tr>
-      <tr><td>Offline</td><td><code>GetOfflineData(userId)</code>, <code>SetOfflineData(userId, path, v)</code>, <code>WipePlayerData(player)</code>, <code>WipeOfflinePlayerData(userId)</code></td></tr>
-      <tr><td>Shared (server-wide, not saved)</td><td><code>GetShared</code>, <code>SetShared</code>, <code>GetSharedPath</code>, <code>SetSharedPath</code>, <code>SetSharedValues</code>, <code>OnSharedChanged</code>, <code>IsSharedReady</code></td></tr>
-      <tr><td>Leaderboards</td><td><code>UpdateLeaderboard</code>, <code>GetLeaderboard</code>, <code>GetPlayerRank</code> (needs <code>Server.Leaderboard.Enabled</code>; read gotcha "PlayerState leaderboards write on every change" first)</td></tr>
-      <tr><td>Migrations (1.12)</td><td><code>PlayerState.SetMigrator(fn)</code>: no player argument; set it once from an <code>Init</code>. See <i>Schema migrations</i> above.</td></tr>
-      <tr><td>Signals</td><td><code>ProfileLoaded(player, data)</code>, <code>BeforeSave(player, data)</code>, <code>BeforeRelease(player, data)</code>, <code>ProfileUnloaded</code>, <code>MigrationResult</code></td></tr>
-    </table></div>
-  </div></details>
-
-  <details class="more"><summary>PlayerStateConfig keys</summary><div class="body">
-    <div class="tbl"><table>
-      <tr><th>Key</th><th>Meaning</th></tr>
-      <tr><td><code>Server.DataStore.Name / Scope</code></td><td>Where profiles live. <code>"Testing"</code> = mock.</td></tr>
-      <tr><td><code>Server.Profile.Key</code></td><td>Profile key prefix (<code>"PlayerData"</code>).</td></tr>
-      <tr><td><code>Server.SharedSession</code></td><td>Template for the server-wide shared state.</td></tr>
-      <tr><td><code>Server.ServerOnlyRoots</code></td><td>Roots that save but never replicate (<code>Server</code>).</td></tr>
-      <tr><td><code>Server.RuntimeNonPersistentRoots</code></td><td>Roots that replicate but never save (<code>session</code>, leaderboard caches).</td></tr>
-      <tr><td><code>Server.DataWaitTimeout</code></td><td>How long a write waits for an unloaded profile (10 s).</td></tr>
-      <tr><td><code>Server.AutoCloneTables</code></td><td><code>true</code> since 1.10: reads and writes are copies (GetAll stays live). Same key under <code>Client</code>.</td></tr>
-      <tr><td><code>Server.LegacyDataStore</code></td><td>Optional one-time migration from an old DataStore (Auto, Overwrite, KeepNew, Manual, ContinuousOverwrite).</td></tr>
-      <tr><td><code>Server.ViewedUser</code></td><td>Studio only: load another user's profile, read-only by default.</td></tr>
-      <tr><td><code>Server.Leaderboard</code></td><td>PlayerState's own leaderboard tracking, off by default (nested as <code>Config.Server.Leaderboard</code>; Steal a Fossil tried it for its boards and moved to the framework LeaderboardService, see gotcha 40). Separate from LeaderboardService.</td></tr>
-      <tr><td><code>BatchDelay / BatchSize / MaxCacheSize</code></td><td>Batching and path-cache tuning.</td></tr>
+      <tr><th>Group</th><th>Functions</th></tr>
+      <tr><td>Server values</td><td><code>Get(player, key)</code>, <code>Set(player, key, v)</code>, <code>GetPath(player, path)</code>, <code>SetPath(player, path, v)</code>, <code>Increment(player, path, n?)</code>, <code>Decrement(player, path, n?)</code>, <code>Mutate(player, path, fn)</code></td></tr>
+      <tr><td>Collections</td><td><code>SetInDict(player, path, k, v)</code>, <code>GetFromDict(player, path, k)</code>, <code>RemoveFromDict(player, path, k)</code>, <code>AddToArray(player, path, v)</code>, <code>RemoveFromArray(player, path, idx)</code>, <code>UpdateArrayItem(player, path, idx, v)</code></td></tr>
+      <tr><td>Lifecycle &amp; signals</td><td><code>IsPlayerDataReady(player)</code>, <code>WaitForData(player)</code>, <code>GetAll(player)</code>, <code>SaveData(player)</code>, <code>OnChanged(player, path, cb)</code>, <code>ProfileLoaded</code>, <code>BeforeSave</code>, <code>BeforeRelease</code>, <code>ProfileUnloaded</code></td></tr>
+      <tr><td>Monetization, cooldowns &amp; escrow</td><td><code>TryHandleReceipt(player, receiptId, fn)</code>, <code>HasReceipt(player, receiptId)</code>, <code>OnCooldown(player, key, seconds)</code>, <code>GetCooldownRemaining(player, key)</code>, <code>ClearCooldown(player, key)</code>, <code>Server.Exchange(plrA, plrB, fn)</code></td></tr>
+      <tr><td>Offline &amp; leaderboards</td><td><code>GetOfflineData(userId)</code>, <code>EditOfflineData(userId, fn)</code>, <code>WipePlayerData(player)</code>, <code>WipeOfflinePlayerData(userId)</code>, <code>GetLeaderboardTop(name, count?)</code>, <code>RefreshLeaderboard(name)</code></td></tr>
+      <tr><td>Client (no <code>player</code> arg)</td><td><code>Get(key)</code>, <code>GetPath(path)</code>, <code>GetFromDict(path, k)</code>, <code>GetAll()</code>, <code>IsReady()</code>, <code>WaitForReady()</code>, <code>OnChanged(path, cb)</code>, <code>OnAnyChanged(cb)</code></td></tr>
     </table></div>
   </div></details>
 </section>
@@ -1618,9 +1579,11 @@ end</code></pre></div>
     <tr><td><code>Notifications</code></td><td class="num">40</td><td>Toasts</td></tr>
     <tr><td><code>Iris</code></td><td class="num">100</td><td>F3 debug panel</td></tr>
   </table></div>
-  <div class="code"><span class="lang">Luau · client</span><pre><code class="language-lua">local FrostworkGui = require(FrostworkStorage.Components.UIComponents.FrostworkGui)
-FrostworkGui.Ensure()
-local layer = FrostworkGui.GetLayer("Notifications")   -- mount your own Roact tree here</code></pre></div>
+  <div class="code"><span class="lang">Luau · client (React-Lua 17, 1.18+)</span><pre><code class="language-lua">local React = require(FrostworkStorage.Packages.React)
+local FrostworkGui = require(FrostworkStorage.Components.UIComponents.FrostworkGui)
+
+local unmount = FrostworkGui.MountReact("Notifications", React.createElement(MyOverlay))
+-- call unmount() on cleanup, or mount into your own ScreenGui via Packages.ReactRoblox.createRoot</code></pre></div>
   <p class="small muted">Keep any new full-screen layer transparent. Stacked opaque full-screen frames cost real GPU time on phones.</p>
 
   <h3>Notifications</h3>
@@ -1717,7 +1680,6 @@ Particles.EmitBurst("CoinBurst", 30)</code></pre></div>
   <div class="tbl"><table>
     <tr><th>Module</th><th>Side</th><th class="num">Priority</th><th>Job</th></tr>
     <tr><td><code>ChronoService</code> <span class="chip new">1.11</span></td><td><span class="chip server">Server</span></td><td class="num">1000</td><td>Starts Chrono; tracks tagged models; drift guard for player reports; <code>Teleport</code>, <code>SetPaused</code>.</td></tr>
-    <tr><td><code>PlayerDataService</code></td><td><span class="chip server">Server</span></td><td class="num">200</td><td>Boots PlayerState for each player; legacy data helpers; <code>ListenToReady</code>.</td></tr>
     <tr><td><code>AnalyticsService</code></td><td><span class="chip server">Server</span></td><td class="num">190</td><td>Budgeted wrapper over Roblox analytics: economy, funnels, onboarding, progression, custom.</td></tr>
     <tr><td><code>SettingsService</code></td><td><span class="chip server">Server</span></td><td class="num">150</td><td>Validated per-player settings, saved under <code>Settings</code>.</td></tr>
     <tr><td><code>LeaderboardService</code></td><td><span class="chip server">Server</span></td><td class="num">120</td><td>Custom global leaderboards in Roblox OrderedDataStores (Firebase before 1.17.0). Needs API access in Studio.</td></tr>
@@ -1730,7 +1692,6 @@ Particles.EmitBurst("CoinBurst", 30)</code></pre></div>
     <tr><td><code>AIEngineService</code> <span class="chip new">1.15</span></td><td><span class="chip server">Server</span></td><td class="num">50</td><td>Off unless <code>AIEngineConfig.Enabled</code>. The AI Engine's server half: server agents on worker Actors, the nav bake, the collision groups (<a href="#aiengine">AI Engine</a>).</td></tr>
     <tr><td><code>SimulationService</code></td><td><span class="chip server">Server</span></td><td class="num">0</td><td>Starts the server half of every Simulation.</td></tr>
     <tr><td><code>ChronoController</code> <span class="chip new">1.11</span></td><td><span class="chip client">Client</span></td><td class="num">1000</td><td>Starts the client half of Chrono: reports the local character, draws everything else.</td></tr>
-    <tr><td><code>PlayerStateController</code></td><td><span class="chip client">Client</span></td><td class="num">0</td><td><code>:GetClient()</code> returns PlayerStateClient.</td></tr>
     <tr><td><code>AnalyticsController</code></td><td><span class="chip client">Client</span></td><td class="num">0</td><td>Reports UI-only moments; the server decides if they count.</td></tr>
     <tr><td><code>SettingsController</code></td><td><span class="chip client">Client</span></td><td class="num">0</td><td>Client mirror of settings; drives the settings menu.</td></tr>
     <tr><td><code>NotificationController</code></td><td><span class="chip client">Client</span></td><td class="num">0</td><td>Toasts on the Notifications layer.</td></tr>
@@ -1743,7 +1704,7 @@ Particles.EmitBurst("CoinBurst", 30)</code></pre></div>
     <tr><td><code>UIEffectController</code></td><td><span class="chip client">Client</span></td><td class="num">0</td><td>Discovers, schedules and cleans up UI effects.</td></tr>
     <tr><td><code>AIEngineController</code> <span class="chip new">1.15</span></td><td><span class="chip client">Client</span></td><td class="num">0</td><td>Off unless <code>AIEngineConfig.Enabled</code>. Draws every agent as a rig on render worker Actors, and runs local agents (<a href="#aiengine">AI Engine</a>).</td></tr>
   </table></div>
-  <p class="small muted"><code>LiveConfigService</code> and <code>SeedSyncService</code> were called <code>LiveConfig</code> and <code>SeedSync</code> before 1.10.0, and never loaded because neither name ended in <code>Service</code>.</p>
+  <p class="small muted">Player persistence and replication are owned by <code>Frostwork Storage › PlayerData</code> (initialized automatically by <code>ServerServicing</code> and <code>ClientServicing</code> since 2.0.0; legacy <code>PlayerDataService</code> and <code>PlayerStateController</code> were retired). <code>LiveConfigService</code> and <code>SeedSyncService</code> were renamed in 1.10.0 so they end in <code>Service</code>.</p>
 </section>
 
 <section id="recipes" class="ref-sec">
@@ -1757,7 +1718,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local FrostworkStorage = ReplicatedStorage:WaitForChild("Frostwork Storage")
 local Registry = require(FrostworkStorage.Packages.Registry)
 local NetworkBridge = require(FrostworkStorage.NetworkBridge)
-local PlayerState = require(FrostworkStorage.PlayerState.PlayerStateServer)
+local PlayerData = require(FrostworkStorage.PlayerData)
 
 local PRICES = { Bat = 100 }
 
@@ -1767,10 +1728,10 @@ function ShopService:Start()
 	local maid = Registry:GetMaid(self)
 	maid:Track(NetworkBridge.BuyItem.OnServerEvent:Connect(function(player, itemId)
 		local price = PRICES[itemId]                       -- never trust the client
-		if not price or not PlayerState.IsPlayerDataReady(player) then return end
-		local cash = PlayerState.Get(player, "Cash") or 0
+		if not price or not PlayerData.IsPlayerDataReady(player) then return end
+		local cash = PlayerData.Get(player, "Cash") or 0
 		if cash &lt; price then return end
-		PlayerState.Set(player, "Cash", cash - price)
+		PlayerData.Set(player, "Cash", cash - price)
 		NetworkBridge.Notification:FireClient(player, "Bought " .. itemId, "success", 3, "default")
 	end))
 end
@@ -1783,14 +1744,15 @@ return ShopService</code></pre></div>
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local FrostworkStorage = ReplicatedStorage:WaitForChild("Frostwork Storage")
 local NetworkBridge = require(FrostworkStorage.NetworkBridge)
-local PlayerState = require(FrostworkStorage.PlayerState.PlayerStateClient)
+local PlayerData = require(FrostworkStorage.PlayerData)
 
 local ShopController = { Category = "Controllers" }
 
 function ShopController:Start()
-	PlayerState.OnChanged("Cash", function(newCash)
-		-- update the cash label
-	end)
+	local maid = Registry:GetMaid(self)
+	maid:Track(PlayerData.OnChanged("Cash", function(newCash)
+		-- update the cash label or React state
+	end))
 end
 
 function ShopController:Buy(itemId: string)
@@ -1814,20 +1776,17 @@ local price = NetworkBridge.GetPrice:InvokeServer("Bat")</code></pre></div>
   </div></details>
 
   <details class="more"><summary>Do something once a player's data has loaded</summary><div class="body">
-    <div class="code"><span class="lang">Luau · server</span><pre><code class="language-lua">function DailyRewardService:Start()
-	self._data = Registry:Get("PlayerDataService")
-end
+    <div class="code"><span class="lang">Luau · server</span><pre><code class="language-lua">local PlayerData = require(FrostworkStorage.PlayerData)
+local PlayerReady = require(FrostworkStorage.PlayerReady)
 
 function DailyRewardService:OnPlayerAdded(player: Player)
-	self._data:ListenToReady(player, function(data)
-		local last = data.Server.LastReward or 0   -- read from the live table
-		if os.time() - last >= 86400 then
-			PlayerState.Increment(player, "Cash", 100)
-			PlayerState.SetPath(player, "Server.LastReward", os.time())
+	PlayerReady.When(player, function()
+		if not PlayerData.OnCooldown(player, "DailyReward", 86400) then
+			PlayerData.Increment(player, "Cash", 100)
 		end
 	end)
 end</code></pre></div>
-    <p class="small muted">Add <code>LastReward = 0</code> under <code>Server</code> in DefaultData so the path exists on every profile.</p>
+    <p class="small muted"><code>PlayerData.OnCooldown</code> persists expiry timestamps in Scribe's server-only cooldown store across reconnects.</p>
   </div></details>
 
   <details class="more"><summary>A developer product purchase, done safely</summary><div class="body">
@@ -1835,7 +1794,7 @@ end</code></pre></div>
     <div class="code"><span class="lang">Luau · server</span><pre><code class="language-lua">function CoinShopService:Start()
 	local Market = Registry:Get("MarketService")
 	Market:RegisterDeveloperProductReceiptHandler("Coins100", function(player, receiptInfo)
-		PlayerState.Increment(player, "Cash", 100)   -- data is loaded; this PurchaseId is new
+		PlayerData.Increment(player, "Cash", 100)   -- data is loaded; Scribe deduplicates PurchaseId
 		return Enum.ProductPurchaseDecision.PurchaseGranted
 	end)
 end
@@ -1936,7 +1895,7 @@ QuickNet:SetSimulatedLag()                                      -- back to norma
 <section id="api" class="ref-sec">
   <span class="eyebrow"><i></i>Reference</span>
   <h2>API reference</h2>
-  <p>Fetch any registered module with <code>Registry:Get("Name")</code> inside <code>Start</code>. Plain modules (PlayerState, NetworkBridge, the UI components) are required directly.</p>
+  <p>Fetch any registered module with <code>Registry:Get("Name")</code> inside <code>Start</code>. Plain modules (<code>PlayerData</code>, <code>PlayerReady</code>, <code>NetworkBridge</code>, <code>Packages.React</code>, UI components) are required directly.</p>
   <div class="api-tools">
     <label for="api-filter" class="small muted" style="flex-basis:100%;margin-bottom:-4px">Filter by module, function or keyword</label>
     <input id="api-filter" type="search" placeholder="e.g. SetPath, rate limit, notification, Chrono" autocomplete="off">
@@ -2061,50 +2020,37 @@ QuickNet:SetSimulatedLag()                                      -- back to norma
     </ul>
   </article>
 
-  <div class="api-group">Player data</div>
+  <div class="api-group">Player data (Scribe v2.7.0)</div>
 
   <article class="api">
-    <header><h3>PlayerStateServer</h3><span class="chip server">Server</span><span class="path">Frostwork Storage › PlayerState › PlayerStateServer</span></header>
-    <p>Read and write any player's profile. Paths are dot-strings or tables of keys. Reads and writes are copies, except <code>GetAll</code>. Every function except <code>SetMigrator</code> takes the player first.</p>
+    <header><h3>PlayerData (server)</h3><span class="chip server">Server</span><span class="chip new">2.0</span><span class="path">Frostwork Storage › PlayerData · configured by GameStorage › Data › PlayerDataConfig</span></header>
+    <p>Unified Scribe v2.7.0 persistence, typed schema validation, delta replication, receipts, cooldowns, leaderboards, and escrow trading. Paths are dot-strings or key arrays.</p>
     <ul class="sig">
-      <li><code>Get(player, key)</code> · <code>Set(player, key, v)</code><span>Top-level keys only.</span></li>
-      <li><code>GetPath(player, "a.b")</code> · <code>SetPath(player, "a.b", v)</code><span>Nested values.</span></li>
-      <li><code>Increment / Decrement(player, path, n?)</code><span>Numbers.</span></li>
-      <li><code>SetInDict / GetFromDict / RemoveFromDict(player, path, key, v?)</code><span>Dictionaries.</span></li>
-      <li><code>AddToArray / RemoveFromArray / UpdateArrayItem</code><span>Arrays; index them with a number, never a path part. A non-number index returns false (1.16.1).</span></li>
-      <li><code>OnChanged(player, pathOrKey, cb)</code><span>Watch a value. The callback runs inside the write and sees the new value (1.16.1).</span></li>
-      <li><code>IsPlayerDataReady(player)</code><span>Check before any write that must not yield.</span></li>
-      <li><code>GetAll(player)</code><span>The live data table (not a copy). Read only.</span></li>
-      <li><code>ProfileLoaded</code> · <code>BeforeSave</code> · <code>BeforeRelease</code><span>Signals.</span></li>
-      <li><code>SetMigrator(fn)</code><span>1.12: schema migrations. <code>fn(data, player) -> (ok, reason?)</code> runs on a copy before Reconcile; a refusal kicks without saving. Set it once from an <code>Init</code>.</span></li>
+      <li><code>Get(player, key)</code> · <code>Set(player, key, v)</code><span>Top-level or dotted path read/write.</span></li>
+      <li><code>GetPath(player, "a.b")</code> · <code>SetPath(player, "a.b", v)</code><span>Nested path access.</span></li>
+      <li><code>Increment / Decrement(player, path, n?)</code><span>Atomic numeric delta.</span></li>
+      <li><code>Mutate(player, path, fn(tbl))</code><span>In-place callback mutation emitting minimal delta diffs.</span></li>
+      <li><code>SetInDict / GetFromDict / RemoveFromDict(player, path, key, v?)</code><span>Dictionary helpers.</span></li>
+      <li><code>AddToArray / RemoveFromArray / UpdateArrayItem</code><span>Numeric-indexed array helpers.</span></li>
+      <li><code>OnChanged(player, pathOrKey, cb)</code><span>Observe changes synchronously on the server.</span></li>
+      <li><code>IsPlayerDataReady(player)</code> · <code>WaitForData(player)</code> · <code>GetAll(player)</code><span>Readiness &amp; snapshot access.</span></li>
+      <li><code>TryHandleReceipt(player, purchaseId, fn)</code> · <code>HasReceipt(player, purchaseId)</code><span>Idempotent Developer Product receipt log.</span></li>
+      <li><code>OnCooldown(player, key, seconds)</code> · <code>GetCooldownRemaining</code> · <code>ClearCooldown</code><span>Persistent server-authoritative cooldowns.</span></li>
+      <li><code>Server.Exchange(plrA, plrB, fn(dataA, dataB))</code><span>Atomic two-player escrow swap with automatic rollback.</span></li>
+      <li><code>ProfileLoaded</code> · <code>BeforeSave</code> · <code>BeforeRelease</code> · <code>ProfileUnloaded</code><span>Lifecycle signals.</span></li>
     </ul>
-    <details class="more"><summary>Everything else</summary><div class="body">
-      <p><code>SetValues</code>, <code>BatchSetValues</code>, <code>BatchUpdateValues</code>, <code>FlushBatch</code>, <code>GetProfile</code>, <code>GetReplica</code>, <code>SaveData</code>, <code>GetOfflineData</code> (on a client it answers nil unless the game sets <code>PlayerStateConfig.Server.OfflineDataRemote.Authorize</code>, 1.16.5; the answer has no server-only or runtime-only roots, 1.16.6), <code>SetOfflineData</code>, <code>WipePlayerData</code>, <code>WipeOfflinePlayerData</code>, the shared-state family (<code>GetShared</code>, <code>SetShared</code>, <code>GetSharedPath</code>, <code>SetSharedPath</code>, <code>SetSharedValues</code>, <code>OnSharedChanged</code>, <code>IsSharedReady</code>), <code>UpdateLeaderboard</code>, <code>GetLeaderboard</code>, <code>GetPlayerRank</code>, <code>ClearPathCache</code>, and the signals <code>ProfileUnloaded</code> and <code>MigrationResult</code>.</p>
+    <details class="more"><summary>Offline data &amp; Scribe leaderboards</summary><div class="body">
+      <p><code>GetOfflineData(userId)</code>, <code>EditOfflineData(userId, fn)</code>, <code>WipePlayerData(player)</code>, <code>WipeOfflinePlayerData(userId)</code>, <code>GetLeaderboardTop(name, count?)</code>, <code>RefreshLeaderboard(name)</code>, and direct access to <code>PlayerData.Scribe</code> / <code>PlayerData.Server</code>.</p>
     </div></details>
   </article>
 
   <article class="api">
-    <header><h3>PlayerStateClient</h3><span class="chip client">Client</span><span class="path">Frostwork Storage › PlayerState › PlayerStateClient</span></header>
-    <p>A read-only mirror of the local player's data. No player argument.</p>
+    <header><h3>PlayerData (client)</h3><span class="chip client">Client</span><span class="chip new">2.0</span><span class="path">Frostwork Storage › PlayerData</span></header>
+    <p>Read-only replicated mirror of the local player's Scribe document (excluding <code>Scribe.ServerOnly</code> fields). Takes no player argument.</p>
     <ul class="sig">
-      <li><code>Get(key)</code> · <code>GetPath("a.b")</code> · <code>GetFromDict(path, key)</code> · <code>GetAll()</code><span>Read.</span></li>
-      <li><code>OnChanged(pathOrKey, cb(new, old, fullPath?))</code><span>Returns <code>Connection?</code>: may be nil.</span></li>
-      <li><code>IsReady()</code><span>Data has arrived.</span></li>
-      <li><code>GetShared</code> · <code>GetSharedPath</code> · <code>GetSharedAll</code> · <code>OnSharedChanged</code> · <code>IsSharedReady</code><span>Server-wide shared state.</span></li>
-      <li><code>GetLeaderboard(stat, limit?)</code> · <code>GetLeaderboardInfo(stat)</code><span>PlayerState leaderboards.</span></li>
-      <li><code>GetReplica()</code> · <code>ClearCache()</code> · <code>Clone(v, deep?)</code><span>Utilities.</span></li>
-    </ul>
-  </article>
-
-  <article class="api">
-    <header><h3>PlayerDataService</h3><span class="chip server">Server</span><span class="path">Frostwork Server › Services · Priority 200</span></header>
-    <p>Starts PlayerState for every player. Keep it registered; it is what boots the data layer.</p>
-    <ul class="sig">
-      <li><code>:ListenToReady(player, cb(data))</code><span>Runs now if loaded, otherwise when the profile loads.</span></li>
-      <li><code>:IsReady(player)</code><span>Profile loaded.</span></li>
-      <li><code>:GetData(player, key)</code> · <code>:SetData(player, key, v)</code> · <code>:UpdateData(player, key, fn)</code><span>Legacy wrappers over Get/Set.</span></li>
-      <li><code>:GetSessionTable(player)</code><span>The live data table.</span></li>
-      <li><code>.ProfileLoaded</code> · <code>.BeforeSave</code> · <code>.BeforeRelease</code><span>PlayerState's signals, re-exported.</span></li>
+      <li><code>Get(key)</code> · <code>GetPath("a.b")</code> · <code>GetFromDict(path, key)</code> · <code>GetAll()</code><span>Read replicated values.</span></li>
+      <li><code>OnChanged(pathOrKey, cb(new, old))</code> · <code>OnAnyChanged(cb)</code><span>Subscribe to delta updates (returns disconnectable connection).</span></li>
+      <li><code>IsReady()</code> · <code>WaitForReady()</code><span>Check or await initial Scribe snapshot arrival.</span></li>
     </ul>
   </article>
 
@@ -2313,11 +2259,12 @@ QuickNet:SetSimulatedLag()                                      -- back to norma
   </article>
 
   <article class="api">
-    <header><h3>FrostworkGui</h3><span class="chip client">Client</span><span class="path">Frostwork Storage › Components › UIComponents › FrostworkGui</span></header>
-    <p>The one ScreenGui and its layers.</p>
+    <header><h3>FrostworkGui · React &amp; ReactRoblox</h3><span class="chip client">Client</span><span class="chip new">1.18</span><span class="path">Frostwork Storage › Components › UIComponents › FrostworkGui · Packages › React / ReactRoblox</span></header>
+    <p>The framework ScreenGui, its fixed ZIndex layers, and the React-Lua 17 root helper.</p>
     <ul class="sig">
       <li><code>FrostworkGui.Ensure()</code><span>Create it if missing.</span></li>
       <li><code>FrostworkGui.GetLayer(name)</code><span>"Prompt", "Confetti", "Particles", "Notifications" or "Iris".</span></li>
+      <li><code>FrostworkGui.MountReact(layerOrParent, element, treeName?) → unmount</code><span>1.18.0: create a <code>ReactRoblox.createRoot</code> inside the layer/container, render <code>element</code>, and return an idempotent unmount callback.</span></li>
       <li><code>FrostworkGui.GetScreenGui()</code><span>The ScreenGui itself.</span></li>
     </ul>
   </article>
@@ -2344,12 +2291,11 @@ QuickNet:SetSimulatedLag()                                      -- back to norma
   </article>
 
   <article class="api">
-    <header><h3>AnalyticsController / SettingsController / PlayerStateController</h3><span class="chip client">Client</span><span class="path">Frostwork Client › Controllers</span></header>
-    <p>Thin client halves of their services.</p>
+    <header><h3>AnalyticsController / SettingsController</h3><span class="chip client">Client</span><span class="path">Frostwork Client › Controllers</span></header>
+    <p>Thin client halves of their services (legacy <code>PlayerStateController</code> was retired in 2.0.0 in favour of requiring <code>Frostwork Storage.PlayerData</code> directly).</p>
     <ul class="sig">
       <li><code>AnalyticsController:LogFunnelStep(funnel, step)</code> · <code>:LogOnboardingStep(step)</code><span>Report a UI moment; the server decides. 1 s local de-bounce.</span></li>
-      <li><code>PlayerStateController:GetClient()</code><span>PlayerStateClient, registry-friendly.</span></li>
-      <li><code>SettingsController</code><span>No public methods; it drives the settings menu.</span></li>
+      <li><code>SettingsController</code><span>No public methods; it drives the React-Lua 17 settings menu.</span></li>
     </ul>
   </article>
 
@@ -2408,7 +2354,7 @@ QuickNet:SetSimulatedLag()                                      -- back to norma
       <li><code>AIEngineController:GetPerformanceStats()</code><span>Render workers, rigs shown, the FPS tiers, and the local agents' and mover's costs.</span></li>
     </ul>
   </article>
-  <p class="small muted" id="api-empty" hidden>Nothing matches. Try a module name such as <code>PlayerState</code> or a word such as <code>purchase</code>.</p>
+  <p class="small muted" id="api-empty" hidden>Nothing matches. Try a module name such as <code>PlayerData</code> or a word such as <code>purchase</code>.</p>
 </section>
 
 <section id="packages" class="ref-sec">
@@ -2420,21 +2366,22 @@ QuickNet:SetSimulatedLag()                                      -- back to norma
     <tr><td><code>QuickNet</code> 0.3.5</td><td>All networking, through NetworkBridge. Carries the one-client lag simulator (1.11).</td><td><span class="chip wrong">Load-bearing</span></td></tr>
     <tr><td><code>Signal</code> (SignalPlus 3.7.2)</td><td>Events inside services. Deferred.</td><td><span class="chip wrong">Load-bearing</span></td></tr>
     <tr><td><code>Maid</code></td><td>Cleanup. A one-line shim over Registry › Core › Maid.</td><td><span class="chip wrong">Load-bearing</span></td></tr>
-    <tr><td><code>Roact</code></td><td>Every built-in UI component. Ships with its <code>.spec</code> test modules.</td><td><span class="chip wrong">Load-bearing</span></td></tr>
+    <tr><td><code>Scribe</code> 2.7.0 <span class="chip new">2.0</span></td><td>Session-locked persistence, typed schemas (<code>Scribe.t</code>), delta replication, migrations, receipts, cooldowns, leaderboards, and atomic <code>Exchange</code>. Exposed via <code>Frostwork Storage.PlayerData</code>.</td><td><span class="chip wrong">Load-bearing</span></td></tr>
+    <tr><td><code>ReactLua</code> / <code>React</code> / <code>ReactRoblox</code> <span class="chip new">1.18</span></td><td>React-Lua 17.0.2 (jsdotlua Workspace distribution) powering built-in UI components (Notification, Settings, Prompt) and game UI roots via <code>createRoot</code> / <code>FrostworkGui.MountReact</code>. Replaced legacy Roact.</td><td><span class="chip wrong">Load-bearing</span></td></tr>
     <tr><td><code>Chrono</code> 2.2.1 <span class="chip new">1.11</span></td><td>CFrame replication with interpolation (Parihsz/Chrono, written with Luau <code>const</code>). Started by ChronoService / ChronoController from ChronoConfig; has its own remotes. Set <code>ChronoConfig.Enabled = false</code> and it is never required.</td><td><span class="chip info">Feature</span></td></tr>
     <tr><td><code>Iris</code></td><td>Immediate-mode debug UI for F3.</td><td><span class="chip info">Feature</span></td></tr>
     <tr><td><code>ExpressivePrompts</code></td><td>Renders every ProximityPrompt. Started at client boot. Skips a prompt with <code>ExpressivePrompts = false</code>.</td><td><span class="chip info">Feature</span></td></tr>
     <tr><td><code>TopbarPlus</code> 3.5.0 <span class="chip new">1.16.8</span></td><td>Topbar icons and menus (the settings menu). A dropdown closes when the player clicks outside it; <code>icon:setCloseOnOutsideClick(false)</code> turns that off for one icon.</td><td><span class="chip info">Feature</span></td></tr>
     <tr><td><code>HyperText</code></td><td>Animated rich text, used by the Hypertext effect.</td><td><span class="chip info">Feature</span></td></tr>
     <tr><td><code>ModelTools</code></td><td>Deactivate, fade and restore models.</td><td><span class="chip info">Feature</span></td></tr>
-    <tr><td><code>RobaseWrapper</code></td><td>Firebase access (a Realtime Database over HTTP). Kept in ServerPackages, but nothing requires it since 1.17.0. Server only.</td><td><span class="chip info">Feature</span></td></tr>
+
     <tr><td><code>Tween+</code> 2.13.2</td><td>Tweening with more data types, easing and repeat options. Note the <code>+</code> in the name: <code>Packages["Tween+"]</code>.</td><td><span class="chip shared">Utility</span></td></tr>
     <tr><td><code>TaskQueue</code></td><td>Batches everything added in one execution step into one call (for example one remote fire for many bullets).</td><td><span class="chip shared">Utility</span></td></tr>
     <tr><td><code>ProxyTable</code></td><td>Wraps a table so reads and writes look normal but every change fires a signal.</td><td><span class="chip shared">Utility</span></td></tr>
     <tr><td><code>ShortUUID</code></td><td>Short numeric ids for live objects, with lookup both ways.</td><td><span class="chip shared">Utility</span></td></tr>
     <tr><td><code>FriendslistAppearance</code> <span class="chip new">1.13</span></td><td>Dresses any Humanoid rig (a plain R15 or R6 rig, a clone, a generated avatar) in a real user's avatar: a player's friends by default, or any list of users. Server or client; a client may only dress a rig it created itself.</td><td><span class="chip shared">Utility</span></td></tr>
     <tr><td><code>AIEngine</code> <span class="chip new">1.15</span></td><td>AI Engine 4.1 (1.16; 4.0 shipped in 1.15): agents as ghost parts moved by worker Actors or by one client, drawn as rigs by client render Actors, with its own A* over baked nav regions. <code>Packages › AIEngine</code> + <code>ServerPackages › AIEngineServer</code>, started by AIEngineService and AIEngineController; off by default (<a href="#aiengine">AI Engine</a>, <a href="https://claude.ai/artifact/PEdoFXPwDvLjxYwsMD3zpX">AI Engine Codex</a>).</td><td><span class="chip trap">Experimental</span></td></tr>
-    <tr><td><code>ProfileStore</code>, <code>Replica</code></td><td>Vendored inside PlayerState, not in Packages.</td><td><span class="chip wrong">Load-bearing</span></td></tr>
+
   </table></div>
   <p class="small muted">Utility packages are optional: nothing in the framework requires them, so remove one only after checking your own code. Each was required and exercised in a playtest. There is no Promise package: it came in as a broken shim and was removed in 1.10.0. Use <code>task.spawn</code>, <code>task.defer</code> and Signals.</p>
 
@@ -2502,7 +2449,7 @@ FLA.Config.FetchDescription = function(userId) return outfitFor(userId) end   --
 
   <div class="callout note">
     <span class="chip info">Optional addons</span>
-    <p>Packages that are not part of the framework live on their own shelf, <a href="https://claude.ai/artifact/TnKDYShDkiyoh2StUosADA">Frostwork Addons</a>, installed into folders named <code>Frostwork Addons</code> in ReplicatedStorage, ServerScriptService, StarterPlayerScripts and (for Loading Screen) ReplicatedFirst (not into <code>Packages</code>). Twenty-eight so far in v1.5.0, 74 modules: Marble Bag, Loot Table, Modifiers, Timers, Wallet, Quests and Streaks, Odds Screen, Debug Tab, Settings, Levels and XP, Achievements and Titles, Shop (back end), Redeem Codes, Purchases, Analytics, Throttle, Events, Onboarding, Migrations, Offline Earnings, Loading Screen, Idle Check, Utilities, Portrait Icon, Art Preload, Scale UI, Pack Beats and Training Pad. Their services and controllers are found by name like any other; their saved data sits under <code>Server.Addons</code>.</p>
+    <p>Packages that are not part of the framework live on their own shelf, <a href="https://claude.ai/artifact/TnKDYShDkiyoh2StUosADA">Frostwork Addons</a>, installed into folders named <code>Frostwork Addons</code> in ReplicatedStorage, ServerScriptService, StarterPlayerScripts and (for Loading Screen) ReplicatedFirst (not into <code>Packages</code>). Twenty-eight in v1.6.0 (migrated to Scribe v2.7.0 <code>PlayerData</code> for FGF 2.0+), 74 modules: Marble Bag, Loot Table, Modifiers, Timers, Wallet, Quests and Streaks, Odds Screen, Debug Tab, Settings, Levels and XP, Achievements and Titles, Shop (back end), Redeem Codes, Purchases, Analytics, Throttle, Events, Onboarding, Migrations, Offline Earnings, Loading Screen, Idle Check, Utilities, Portrait Icon, Art Preload, Scale UI, Pack Beats and Training Pad. Their services and controllers are found by name like any other; their saved data sits under <code>Server.Addons</code>.</p>
   </div>
 
   <div class="callout trap">
@@ -2642,9 +2589,89 @@ FLA.Config.FetchDescription = function(userId) return outfitFor(userId) end   --
   <h2>Changelog</h2>
   <p>From the changelog in <code>Frostwork Server › FGFVersion</code> (named <code>FGF_v1.5.0</code> until 1.10.0; it returns the current version).</p>
 
+  <article class="release" id="rel-2-0-0" data-ver="2.0.0">
+    <header class="release-head">
+      <div class="release-top"><span class="release-v">2.0.0</span><span class="chip ok">Current</span><span class="release-date">18 November 2026</span></div>
+      <h3>Scribe v2.7.0 player persistence, typed schemas &amp; delta replication</h3>
+      <p>Replaces legacy <code>PlayerState</code> (ProfileStore + Replica), <code>PlayerDataService</code>, and <code>PlayerStateController</code> with <b>Scribe v2.7.0</b> (<code>Packages › Scribe</code>) and the unified <code>Frostwork Storage › PlayerData</code> facade. Game-owned schemas move out of <code>Frostwork Storage</code> into the game socket at <code>GameStorage › Data › PlayerDataConfig</code>, and companion shelf <b>Frostwork Addons</b> advances to <b>v1.6.0</b> on Scribe.</p>
+      <div class="release-stats">
+        <span><b>Scribe 2.7.0</b> engine</span><span><b>1</b> unified PlayerData facade</span><span><b>28</b> Addons v1.6.0 migrated</span><span><b>0</b> playtest errors</span>
+      </div>
+    </header>
+    <div class="release-grid">
+      <section class="rg rg-data">
+        <h4>Scribe v2.7.0 &amp; PlayerData facade</h4>
+        <ul>
+          <li><b>Unified API:</b> <code>require(FrostworkStorage.PlayerData)</code> provides server read/write/mutation helpers (<code>Get</code>, <code>Set</code>, <code>GetPath</code>, <code>SetPath</code>, <code>Increment</code>, <code>Mutate</code>, <code>SetInDict</code>, <code>RemoveFromDict</code>, array helpers) and client read/subscription helpers (<code>Get</code>, <code>GetPath</code>, <code>OnChanged</code>, <code>OnAnyChanged</code>, <code>IsReady</code>) with frame-batched delta replication.</li>
+          <li><b>Socket-owned schema:</b> games define their typed <code>Scribe.t</code> schema, <code>DataStoreName</code>, <code>StudioSaves</code>, numbered <code>Migrations</code>, and optional <code>Leaderboards</code> in <code>GameStorage › Data › PlayerDataConfig</code> — zero framework files edited per game.</li>
+          <li><b>Three visibility zones:</b> normal fields save and replicate, <code>Scribe.ServerOnly(...)</code> saves on the server and is stripped before replication, and <code>Scribe.SessionOnly(...)</code> replicates to the owner without saving.</li>
+        </ul>
+      </section>
+      <section class="rg rg-pay">
+        <h4>Built-in services &amp; native Scribe features</h4>
+        <ul>
+          <li><b>MarketService:</b> Developer Product receipt deduplication now uses Scribe's atomic idempotent <code>PlayerData.TryHandleReceipt</code> / <code>HasReceipt</code> log alongside <code>Server.ProcessedReceipts</code>.</li>
+          <li><b>SettingsService &amp; AnalyticsService:</b> migrated onto <code>PlayerData</code> and <code>PlayerReady</code>; <code>ServerServicing</code> and <code>ClientServicing</code> initialize <code>PlayerData</code> directly before <code>Registry:RunLifecycle()</code>.</li>
+          <li><b>Native capabilities:</b> persistent server-authoritative cooldowns (<code>OnCooldown</code>), OrderedDataStore leaderboards bound directly to schema paths, and atomic two-player escrow swaps (<code>PlayerData.Server.Exchange</code>) with automatic rollback.</li>
+        </ul>
+      </section>
+      <section class="rg rg-misc">
+        <h4>Retirements, Addons v1.6.0 &amp; verification</h4>
+        <ul class="rg-tags">
+          <li><span class="chip new">Retired</span>Removed <code>Frostwork Storage › PlayerState</code> (ProfileStore, Replica, DefaultData, PlayerStateConfig, GetOfflineData remote), <code>PlayerDataService</code>, <code>PlayerStateController</code>, and unused <code>RobaseWrapper</code> (12 built-in services, 12 built-in controllers).</li>
+          <li><span class="chip info">Addons 1.6.0</span>All 13 persistent Frostwork Addons services migrated from <code>PlayerState</code> to <code>PlayerData</code> under <code>Server.Addons</code> (<code>8,027 / 8,027</code> CLI assertions passing across 50 suites).</li>
+          <li><span class="chip ok">Tested in Studio</span>Verified in automated Studio Play sessions in Steal a Dinosaur (2026-11-18 &amp; 2026-11-19): <code>[Scribe] Running Scribe v2.7.0</code>, <code>PROFILE_LOADED</code>, <code>INIT_SENT</code>, <code>INIT_APPLIED</code>, <code>SHUTDOWN_FLUSH</code>, and 0 errors across 49 game &amp; framework scripts.</li>
+        </ul>
+      </section>
+    </div>
+    <details class="more"><summary>Upgrading a game from 1.18.0: what to check</summary><div class="body">
+      <ul>
+        <li>Create <code>ReplicatedStorage › GameStorage › Data › PlayerDataConfig</code> translating your previous <code>DefaultData</code> keys into <code>Scribe.t</code> validators, wrapping <code>Server</code> in <code>Scribe.ServerOnly(...)</code> and <code>session</code> in <code>Scribe.SessionOnly(...)</code>.</li>
+        <li>Replace <code>require(FrostworkStorage.PlayerState.PlayerStateServer)</code> and <code>require(FrostworkStorage.PlayerState.PlayerStateClient)</code> with <code>require(FrostworkStorage.PlayerData)</code>.</li>
+        <li>Replace <code>Registry:Get("PlayerDataService"):ListenToReady(player, fn)</code> with <code>PlayerReady.When(player, fn)</code>, and remove any calls to <code>Registry:Get("PlayerStateController")</code>.</li>
+        <li>If your game uses Frostwork Addons, update the <code>Frostwork Addons</code> folders to <b>v1.6.0</b> and include <code>Addons = t.Map(t.String(), t.Any(), {})</code> inside <code>Server</code> in <code>PlayerDataConfig</code>.</li>
+      </ul>
+    </div></details>
+  </article>
+
+  <article class="release" id="rel-1-18-0" data-ver="1.18.0">
+    <header class="release-head">
+      <div class="release-top"><span class="release-v">1.18.0</span><span class="chip info">Previous</span><span class="release-date">18 November 2026</span></div>
+      <h3>React-Lua 17 UI stack &amp; FrostworkGui.MountReact</h3>
+      <p>Upgrades Frostwork's UI library from legacy Roact 1.x to the full <b>jsdotlua React-Lua 17.0.2</b> workspace distribution (<code>Packages › ReactLua</code>, with top-level shims <code>Packages › React</code> and <code>Packages › ReactRoblox</code>), migrates every built-in UI component and controller to functional components + hooks, and retires <code>Packages › Roact</code>.</p>
+      <div class="release-stats">
+        <span><b>React 17.0.2</b> engine</span><span><b>6</b> built-in UI modules migrated</span><span><b>1</b> MountReact helper</span><span><b>0</b> Roact refs left</span>
+      </div>
+    </header>
+    <div class="release-grid">
+      <section class="rg rg-tool">
+        <h4>Packages &amp; FrostworkGui</h4>
+        <ul>
+          <li><b>Packages:</b> installed <code>Packages › ReactLua</code> (React, ReactRoblox, Scheduler, Shared, LuauPolyfill) plus clean shims at <code>Packages › React</code> and <code>Packages › ReactRoblox</code>.</li>
+          <li><b>FrostworkGui.MountReact:</b> mounts a React element into any named <code>FrostworkGui</code> layer (or GuiObject container) via <code>ReactRoblox.createRoot</code> and returns an idempotent unmount function.</li>
+        </ul>
+      </section>
+      <section class="rg rg-misc">
+        <h4>Built-in components &amp; verification</h4>
+        <ul class="rg-tags">
+          <li><span class="chip new">Migrated</span><code>Notification</code>, <code>NotificationContainer</code>, <code>NotificationController</code>, <code>SettingsMenu</code>, <code>SettingsController</code>, and <code>PromptController</code> rewritten with functional components (<code>useState</code>, <code>useEffect</code>, <code>useRef</code>) and <code>ReactRoblox.createRoot</code>.</li>
+          <li><span class="chip info">Retired</span><code>Frostwork Storage › Packages › Roact</code> removed completely.</li>
+          <li><span class="chip ok">Tested in Studio</span>Verified in Steal a Dinosaur alongside 25 game UI controllers &amp; widget suites migrated to React-Lua 17 with 0 Studio Play errors.</li>
+        </ul>
+      </section>
+    </div>
+    <details class="more"><summary>Upgrading a game from 1.17.1: what to check</summary><div class="body">
+      <ul>
+        <li>Replace <code>require(Packages.Roact)</code> with <code>require(Packages.React)</code> and <code>require(Packages.ReactRoblox)</code>.</li>
+        <li>Replace <code>Roact.mount</code> / <code>Roact.update</code> / <code>Roact.unmount</code> with <code>ReactRoblox.createRoot(container)</code> (<code>root:render(el)</code>, <code>root:unmount()</code>) or <code>FrostworkGui.MountReact(layerName, el)</code>.</li>
+        <li>Update <code>Roact.Event.Activated</code> -&gt; <code>React.Event.Activated</code>, <code>Roact.Change.Text</code> -&gt; <code>React.Change.Text</code>, and <code>Roact.Ref</code> -&gt; <code>React.useRef</code> / <code>React.createRef</code>.</li>
+      </ul>
+    </div></details>
+  </article>
+
   <article class="release" id="rel-1-17-1" data-ver="1.17.1">
     <header class="release-head">
-      <div class="release-top"><span class="release-v">1.17.1</span><span class="chip ok">Current</span><span class="release-date">November 2026</span></div>
+      <div class="release-top"><span class="release-v">1.17.1</span><span class="chip info">Previous</span><span class="release-date">November 2026</span></div>
       <h3>Remote bounds, receipt checks, leak fixes and TryGet</h3>
       <p>Hardens Chrono's entity-packet, debugger-stats and death remotes, gates MarketService's built-in test product to Studio, validates SettingsService writes before JSON decode, closes early-leave listener leaks in PlayerReady and SettingsService, and adds non-throwing <code>TryGet</code> lookups plus <code>PlayerReady.Wait</code>. Companion shelf <b>Frostwork Addons</b> moves to v1.5.0 with five UI, preload, reveal and simulator packages.</p>
       <div class="release-stats">
@@ -3557,15 +3584,15 @@ cfg.Server.OfflineDataRemote = {
   <p><button class="btn primary" type="button" id="copy-brief">Copy AI brief</button><span class="status" id="brief-status" aria-live="polite"></span></p>
   <div class="rules">
     <ol>
-      <li>Never edit the three Frostwork folders except the config files: DefaultData, PlayerStateConfig, NetworkBridge, AnalyticsService › Config, MarketCatalog, InputMap, QuickNet › Config, ChronoConfig.</li>
+      <li>Never edit the three Frostwork folders except the config files: NetworkBridge, AnalyticsService › Config, MarketCatalog, InputMap, QuickNet › Config, ChronoConfig. Your player-data schema and DataStore config belong in your socket at <code>GameStorage › Data › PlayerDataConfig</code> (2.0.0).</li>
       <li>Server code: a ModuleScript named <code>*Service</code> in GameServer. Client code: <code>*Controller</code> in GameClient. Shared: GameStorage, with a name that does NOT end in Service or Controller (or set <code>FW_Register = false</code> on it). Module names must be unique.</li>
       <li>Cross-module calls go in <code>:Start</code>, through <code>Registry:Get("Name")</code> (or <code>Registry:TryGet("Name")</code> / <code>RegistryUtil:TryGetService</code> / <code>TryGetController</code> when the target is optional, 1.17.1). Higher Priority runs first.</li>
       <li>Declare every remote in NetworkBridge with <code>:SetRateLimit</code>. Listen with <code>.OnServerEvent:Connect</code> / <code>.OnClientEvent:Connect</code> (or the <code>:Connect</code> shorthand). A <code>Connect</code> handler must not yield; use <code>ConnectAsync</code> if it must. Never fire Chrono's own remotes.</li>
       <li>The server owns all state. Never accept an amount, position, target or ownership claim from a client.</li>
-      <li>PlayerState paths are dot-strings (tables of keys also work). Reads and writes are copies; <code>GetAll</code> is the live table, read only. Check <code>IsPlayerDataReady</code> before calls that must not yield. A server <code>OnChanged</code> callback sees the new value (1.16.1). <code>"Items.1"</code> is the key "1", not array item 1: index the array yourself.</li>
-      <li>Never give a game module the name of a framework service: the Registry matches by NAME, warns only for the same path, and the framework's copy wins silently (<code>LeaderboardService</code> is taken). Track PlayerState leaderboards on a slow shadow stat under <code>session</code>, never on <code>Cash</code> (1.16.2). The LeaderboardService keeps the best score only, ranks only the top rows it reads (at most 100), and names are "Unknown" for anyone not in the server (1.16.3; rewritten for OrderedDataStores in 1.17.0).</li>
-      <li>A client call to <code>PlayerState.GetOfflineData</code> returns nil unless a server script sets <code>PlayerStateConfig.Server.OfflineDataRemote.Authorize</code> (1.16.5); keep it to staff. The answer is a copy without the server-only and runtime-only roots, each user gets one answer a second, and reads of players who are not in the server share a cap of 30 a minute (<code>MaxOfflineReadsPerMinute</code>, 1.16.6). The ModelTools activation remote only accepts a model the server deactivated, 30 requests at once and 10 a second per user id, and a server script can narrow that further with <code>ModelTools.ActivationAuthorizer</code> (1.16.6); <code>DeactivateModel</code> is not a lock.</li>
-      <li>Wait for data with <code>PlayerReady.When(player, cb)</code>, <code>PlayerReady.Wait(player)</code> (1.17.1) or <code>PlayerDataService:ListenToReady</code>.</li>
+      <li>Use <code>Frostwork Storage › PlayerData</code> (Scribe v2.7.0, 2.0.0) for all persistence and replication — never legacy <code>PlayerState</code>, <code>ProfileStore</code>, or <code>Replica</code>. Paths are dot-strings or key arrays; wrap multi-field nested edits in <code>PlayerData.Mutate(player, path, fn)</code>. Check <code>PlayerData.IsPlayerDataReady(player)</code> before non-yielding calls. <code>"Items.1"</code> is string key <code>"1"</code>, not array item 1: use array helpers or <code>Mutate</code>.</li>
+      <li>Never give a game module the name of a framework service: the Registry matches by NAME, warns only for the same path, and the framework's copy wins silently (<code>LeaderboardService</code> is taken). You can either use Scribe's native schema-bound <code>Leaderboards</code> in <code>PlayerDataConfig</code> (2.0.0) or <code>LeaderboardService</code> on OrderedDataStores (1.17.0).</li>
+      <li>Offline profile inspection runs strictly on the server via <code>PlayerData.GetOfflineData(userId)</code> / <code>EditOfflineData(userId, fn)</code> (the client <code>GetOfflineData</code> remote was retired in 2.0.0). Build all declarative UI with <b>React-Lua 17</b> (<code>Packages.React</code>, <code>Packages.ReactRoblox</code>, <code>FrostworkGui.MountReact</code>, 1.18.0) — legacy <code>Roact</code> is retired. The ModelTools activation remote only accepts a model the server deactivated (30 burst, 10/s per UserId, optional <code>ModelTools.ActivationAuthorizer</code>).</li>
+      <li>Wait for data with <code>PlayerReady.When(player, cb)</code> or <code>PlayerReady.Wait(player)</code> on the server, and <code>PlayerReady.When(cb)</code> or <code>PlayerReady.Wait()</code> on the client.</li>
       <li>Track connections and Instances in <code>Registry:GetMaid(self)</code> (the Maid destroys Instances since 1.10.0). Signals are deferred.</li>
       <li>Set <code>Humanoid.WalkSpeed</code> only on the server, from one service, and re-apply it on every spawn. The framework has no sprint and never writes WalkSpeed.</li>
       <li>Receipt handlers grant the item and return <code>PurchaseGranted</code> (or <code>true</code>). MarketService already checks data readiness and duplicate PurchaseIds.</li>
@@ -3575,14 +3602,14 @@ cfg.Server.OfflineDataRemote = {
       <li>Never call <code>Chrono.Start</code>, <code>Entity.new</code> or <code>Entity.Destroy</code> yourself. To make a server-moved model smooth, tag it <code>ChronoEntity</code> (<code>ChronoType</code>, <code>ChronoWeld = true</code>) or call <code>ChronoService:Track</code>; jump it with <code>ChronoService:Teleport</code>; stop with <code>Untrack</code>. Parts attached to it later are unanchored and welded to its PrimaryPart.</li>
       <li>On a client, another player's character is that player's own report: never use a client-side position for game logic. A client script that moves models skips any with the <code>ChronoId</code> attribute (<code>ChronoController:IsChronoDrawn</code>). Pause a ragdolled body in Chrono while it is down.</li>
       <li><code>QuickNet:SetSimulatedLag</code> is a developer test tool for QuickNet traffic only; game code never calls it.</li>
-      <li>Changing what saved data means (a rename, a move, a new meaning) needs a schema step: bump <code>DefaultData.SchemaVersion</code> and add the step to the game's migrator (<code>PlayerState.SetMigrator</code>, set from an Init). A key with a default needs no step.</li>
+      <li>Changing what saved data means (a rename, a move, a new meaning) needs a schema step: bump <code>SchemaVersion</code> in <code>GameStorage › Data › PlayerDataConfig</code> and add the numbered step to <code>Migrations</code>. A new field with a default needs no migration step.</li>
       <li>In Studio, a developer's Play saves to the separate <code>_Studio</code> store and automated runs (harness marker <code>__MCP_TestRunner</code>) use mock data. Run destructive tests only through the harness; never point Studio at the live store (<code>StudioUsesRealData</code>) except to inspect data.</li>
       <li>To make a player hold one specific tool, use <code>ToolEquipService:SetLock(player, tool)</code> and release it with <code>SetLock(player, nil)</code>; do not re-parent tools every frame.</li>
-      <li>Handle every <code>PlayerState.ProfileLoaded</code>, never one per join: it fires again when a lost session reopens while the player stays. Make the handler safe to run twice.</li>
+      <li>Handle every <code>PlayerData.ProfileLoaded</code> safely (idempotent per player), and prefer <code>PlayerData.TryHandleReceipt</code>, <code>PlayerData.OnCooldown</code>, and <code>PlayerData.Server.Exchange</code> for receipts, persistent cooldowns, and two-player trades.</li>
       <li>Dress NPC rigs with <code>Packages › FriendslistAppearance</code>: on the server for a look everyone sees (<code>ForUser</code>, <code>FromUserIds</code>), on a client only for a rig that client created. Never call <code>ApplyDescriptionAsync</code> from a client on a server-owned rig.</li>
       <li>Keep games third person: first person mispredicts under server authority, and FPX was removed in 1.14.1.</li>
       <li>NPCs go through the AI Engine (1.15): <code>AIEngineService:SpawnAgent</code> for agents everyone sees, <code>AIEngineController:SpawnLocalAgent</code> for one client's own (tourists, friends). Game behaviours go in <code>GameServer</code> / <code>GameClient › AIBehaviors</code> and rigs in <code>GameStorage › AIRigs</code>; never require the engine's modules directly. A new game keeps <code>AIEngineConfig.Enabled = false</code> until it needs NPCs, and reads table settings through <code>.RawData</code>. Combat is off unless <code>AIEngineConfig.CombatEnabled = true</code>, and an empty <code>NavRegions</code> bakes nothing (1.16).</li>
-      <li>Optional packages come from <a href="https://claude.ai/artifact/TnKDYShDkiyoh2StUosADA">Frostwork Addons</a>, installed into folders named <code>Frostwork Addons</code> in ReplicatedStorage, ServerScriptService, StarterPlayerScripts and (for Loading Screen) ReplicatedFirst. Never copy an addon's files into a Frostwork folder. Roll loot on the server only (<code>LootTableService:Roll(player, name)</code>); a client may call <code>LootTable.Odds</code> for an odds screen. Addon data is saved under <code>Server.Addons</code>. Money goes through <code>WalletService</code>, buffs and stat changes through <code>ModifiersService</code>, timers through <code>TimersService</code> and quests through <code>QuestsService</code>; the Addons page has the rules. If <code>PlayerStateConfig.CleanExtraFields</code> is on, add <code>Addons = {}</code> under <code>Server</code> in DefaultData.</li>
+      <li>Optional packages come from <a href="https://claude.ai/artifact/TnKDYShDkiyoh2StUosADA">Frostwork Addons</a>, installed into folders named <code>Frostwork Addons</code> in ReplicatedStorage, ServerScriptService, StarterPlayerScripts and (for Loading Screen) ReplicatedFirst. Never copy an addon's files into a Frostwork folder. Roll loot on the server only (<code>LootTableService:Roll(player, name)</code>); a client may call <code>LootTable.Odds</code> for an odds screen. Addon data is saved under <code>Server.Addons</code> via <code>PlayerData</code> (Scribe v2.7.0 in Frostwork Addons v1.6.0) — declare <code>Addons = t.Map(t.String(), t.Any(), {})</code> under <code>Server</code> in <code>PlayerDataConfig</code>. Money goes through <code>WalletService</code>, buffs and stat changes through <code>ModifiersService</code>, timers through <code>TimersService</code> and quests through <code>QuestsService</code>.</li>
     </ol>
   </div>
   <details class="more"><summary>Structured facts (JSON)</summary><div class="body">
@@ -3593,7 +3620,7 @@ cfg.Server.OfflineDataRemote = {
 </section>
 
 <footer>
-  Frostwork Codex v16 · documents the Frostwork Game Framework 1.17.1 (and Frostwork Addons v1.5.0) as checked against its source and verified in Studio Play in November 2026. The 1.16.8 TopbarPlus swap was compared by reading the sources, and the 1.17.0 OrderedDataStore leaderboard rewrite passed Luau validation; the 1.17.1 hardening pass and game boot were verified in automated Studio Play sessions with zero errors. Diagrams follow the framework's own rules and the measurements quoted; re-check against the code before trusting a line here. Proprietary — For Frostwork Productions usage only. All rights reserved.
+  Frostwork Codex v17 · documents the Frostwork Game Framework 2.0.0 (Scribe v2.7.0 + React-Lua 17) and Frostwork Addons v1.6.0 as checked against source and verified in automated Studio Play sessions in November 2026 with zero errors. Diagrams follow the framework's own rules and the measurements quoted; re-check against the code before trusting a line here. Proprietary — For Frostwork Productions usage only. All rights reserved.
 </footer>
 </main>
 </div>
@@ -3601,7 +3628,7 @@ cfg.Server.OfflineDataRemote = {
 <script type="application/json" id="fgf-data">
 {
   "framework": "Frostwork Game Framework (FGF)",
-  "version": "1.17.1",
+  "version": "2.0.0",
   "owner": "Frostwork Productions",
   "license": "Proprietary — For Frostwork Productions usage only. All rights reserved.",
   "platform": "Roblox, Luau",
@@ -3612,7 +3639,7 @@ cfg.Server.OfflineDataRemote = {
   },
   "sockets": {
     "GameServer": "ServerScriptService, your *Service modules",
-    "GameStorage": "ReplicatedStorage, shared code; names must not end in Service/Controller",
+    "GameStorage": "ReplicatedStorage, shared code + Data/PlayerDataConfig Scribe schema; names must not end in Service/Controller",
     "GameClient": "StarterPlayerScripts, your *Controller modules"
   },
   "discovery": "ModuleScripts named *Service anywhere under ServerScriptService, *Controller anywhere under StarterPlayerScripts, or any ModuleScript with attribute FW_Register = true (FW_Register = false keeps one out); registered under the bare name; a duplicate name is reported and skipped; load failures are red errors plus a summary",
@@ -3626,7 +3653,7 @@ cfg.Server.OfflineDataRemote = {
     "OnCharacterAdded(player, character)"
   ],
   "hookNotes": "raw events, backfilled, no data-readiness guarantee, do not yield",
-  "priority": "higher runs first; default 0; server built-ins: ChronoService 1000, PlayerDataService 200, AnalyticsService 190, SettingsService 150, LeaderboardService 120, LiveConfigService 110, InputService 100, SeedSyncService 100, DeveloperPermissionsService 100, ToolEquipService 90, MarketService 75, SimulationService 0; client: ChronoController 1000, ParticleController 5, others 0",
+  "priority": "higher runs first; default 0; server built-ins (12): ChronoService 1000, AnalyticsService 190, SettingsService 150, LeaderboardService 120, LiveConfigService 110, InputService 100, SeedSyncService 100, DeveloperPermissionsService 100, ToolEquipService 90, MarketService 75, AIEngineService 50 (off by default), SimulationService 0; PlayerData (Scribe v2.7.0) initializes in ServerServicing/ClientServicing before lifecycle; client built-ins (12): ChronoController 1000, ParticleController 5, others 0",
   "registryUtil": "GetService (server) / GetController (client) work from any Init or Start since 1.10.0; TryGetService / TryGetController and Registry:TryGet(target, caller?) return nil instead of throwing when unregistered (1.17.1); Registry:Get needs no side check",
   "networking": {
     "declare": "NetworkBridge: Name = QuickNet:register(\"Name\", QuickNet.Data.String):SetRateLimit(10, 1)",
@@ -3654,7 +3681,7 @@ cfg.Server.OfflineDataRemote = {
       "MarketOwnsGamePass",
       "AnalyticsFunnelStep"
     ],
-    "exception": "outside NetworkBridge there are three things, with no QuickNet rate limit: Chrono's own remotes (Packages > Chrono > Shared > Remotes: Replicate, ReplicateFull, SafeReplicate, Heartbeat, ClientHeartbeat, ClientClockRelay, ClientLoaded, Death; only the package uses them; 1.16.7: the clock in ClientHeartbeat is checked before it is stored or relayed to the other clients; 1.17.1: Receiver.OnReceive verifies header and packet-body buffer bounds before reading or opening debug.profilebegin, Stats checks REPLICATE_PERMISSIONS before DEBUGGER_OPENED and cleans up on leave, and Player validates entity ids and relays Death only when the humanoid dies), the RemoteEvent ReplicatedStorage.ModelToolsActivationRequest (a client asks the server to activate a model the server deactivated; 1.16.5: needs the ModelTools_HasState mark, 30 requests at once and 10 a second per player; 1.16.6: the budget is kept per UserId and ModelTools.ActivationAuthorizer can narrow it), and the RemoteFunction PlayerState.Remotes.GetOfflineData (1.16.5: answers nothing unless PlayerStateConfig.Server.OfflineDataRemote.Authorize returns true; 1.16.6: the answer is a copy without the server-only and runtime-only roots, and reads of players not in the server share a cap of 30 a minute). A remote of your own belongs in NetworkBridge"
+    "exception": "outside NetworkBridge there are three framework-internal transports: (1) Chrono's 8 remotes under Packages > Chrono > Shared > Remotes (buffer-packed CFrames, bounds-checked in 1.16.7/1.17.1), (2) ReplicatedStorage.ModelToolsActivationRequest (30 burst, 10/s per UserId, optional ActivationAuthorizer), and (3) Scribe's internal replication remote (2.0.0: initial snapshot + frame-batched delta patches, with Scribe.ServerOnly fields stripped). Legacy PlayerState.Remotes.GetOfflineData was retired in 2.0.0."
   },
   "lagSimulator": "client only, developers (DeveloperPermissions tag/attribute) or Studio: QuickNet:SetSimulatedLag({ LatencyMs 0-2000 round trip split over both directions, JitterMs 0-1000 +/- per half, LossPercent 0-100 whole batched packets both ways }) -> boolean; no argument / {} / zeros = off; GetSimulatedLag() copy; GetSimulatedLagStats(); order preserved; never saved; delays QuickNet only (not movement, attributes, prompts, Replica, Chrono); measured 250 ms -> 245-249 ms",
   "chrono": {
@@ -3666,24 +3693,6 @@ cfg.Server.OfflineDataRemote = {
     "serverApi": "ChronoService: Track, Untrack, IsTracked, GetEntity(model or player), Teleport, SetPaused, IsRunning, GetStats, .Chrono",
     "clientApi": "ChronoController: IsChronoDrawn(model), GetEntity, IsRunning, GetStats, .Chrono",
     "measured": "real guardian at 120 studs/s: Chrono 0 stalled frames, mean 121.0 and steadiness 0.29 at the 0.15 s buffer (0.39 at 0.10, 0.33 at 0.12; single runs vary 0.26-0.44); raw replication 116.9, 91 stalls, 0.57; a hand-made smoother 0.09-0.15; test model step sd 0.03 vs 0.25 native; Teleport snaps in one step"
-  },
-  "playerState": {
-    "server": "require(Frostwork Storage.PlayerState.PlayerStateServer); Set/Get top-level; SetPath/GetPath(player, \"a.b\")",
-    "client": "require(Frostwork Storage.PlayerState.PlayerStateClient); Get/GetPath/OnChanged, no player argument",
-    "ready": "PlayerReady.When(player, cb) / PlayerReady.Wait(player) -> data? / PlayerReady.ForEach(cb) / PlayerReady.IsReady(player) (client: When(cb), Wait() -> data, IsReady(); 1.17.1 adds Wait and disconnects server When's ProfileLoaded listener on early leave) | PlayerDataService:ListenToReady(player, cb)",
-    "roots": "normal = save + replicate to owner; Server = save, never replicate; session = replicate, never save",
-    "stores": "live server: DataStore.Name; Studio developer Play: separate store Name..StudioStoreSuffix ('_Studio', StudioSaves = true); Studio automated run (ServerScriptService.__MCP_TestRunner present, TestRunnerMarker): mock; Scope Testing: mock; StudioUsesRealData = true: Studio uses the live store; profile.is_mock tells in code (1.12)",
-    "migrations": "PlayerState.SetMigrator(fn(data, player) -> (ok, reason?)) runs on a COPY before Reconcile; true replaces the data; anything else leaves stored data untouched, ends the session and kicks; set from an Init; pattern: DefaultData.SchemaVersion + one step per version, refuse newer (1.12)",
-    "lostSessions": "a lost session reopens through the join path (migrations run) and every reopened profile is armed (fixed in 1.12; before, the second loss left a dead profile that stopped saving)",
-    "rules": [
-      "paths are dot-strings or tables of keys; Set(player, 'a.b', v) is SetPath",
-      "AutoCloneTables on: Get/GetPath/GetFromDict return copies, written tables are copied; GetAll is live and read-only",
-      "a call before the profile loads waits up to 10 s and warns once with a traceback",
-      "BeforeRelease/BeforeSave hooks are awaited (5 s) and their writes reach the final save",
-      "Scope Testing = mock; a live server on Testing prints a red error",
-      "a client call to PlayerState.GetOfflineData returns nil unless a server script sets PlayerStateConfig.Server.OfflineDataRemote.Authorize (1.16.5); keep it to staff; one answer a second per user, the answer is a copy without the server-only and runtime-only roots, and reads of players NOT in the server share a cap of 30 a minute (OfflineDataRemote.MaxOfflineReadsPerMinute, 1.16.6); the server call is unchanged"
-    ],
-    "writeOrder": "1.16.1: SetPath, AddToArray, RemoveFromArray, UpdateArrayItem, SetInDict and RemoveFromDict write profile.Data FIRST and the replica second, so a server OnChanged callback runs inside the write and sees the new value via Get/GetPath; a failed replica write restores the old value; UpdateArrayItem with a non-number index returns false; SetPath/SetInDict with a missing parent return false and create nothing"
   },
   "signal": "Signal() constructor; Connect/Once/Wait/Fire/DisconnectAll/Destroy; DEFERRED",
   "maid": "Maid.New(); Track/Untrack/CleanUp; disposes connections, Instances (Destroy, since 1.10.0), threads, functions, tables with Destroy/Disconnect",
@@ -3837,7 +3846,7 @@ cfg.Server.OfflineDataRemote = {
   ],
   "addons": {
     "page": "https://claude.ai/artifact/TnKDYShDkiyoh2StUosADA",
-    "what": "Optional packages that sit beside the framework (28 packages, 74 modules in v1.5.0): Marble Bag, Loot Table, Modifiers, Timers, Wallet, Quests and Streaks, Odds Screen, Debug Tab, Settings (Preferences), Levels and XP, Achievements and Titles, Shop (back end), Redeem Codes, Purchases, Analytics, Throttle, Events (ScheduledEvents), Onboarding, Migrations, Offline Earnings, Loading Screen, Idle Check, Utilities (TableUtil, NumberUtil, InstanceUtil, ServiceUtil), Portrait Icon, Art Preload, Scale UI, Pack Beats, Training Pad.",
+    "what": "Optional packages that sit beside the framework (28 packages, 74 modules in v1.6.0): Marble Bag, Loot Table, Modifiers, Timers, Wallet, Quests and Streaks, Odds Screen, Debug Tab, Settings (Preferences), Levels and XP, Achievements and Titles, Shop (back end), Redeem Codes, Purchases, Analytics, Throttle, Events (ScheduledEvents), Onboarding, Migrations, Offline Earnings, Loading Screen, Idle Check, Utilities (TableUtil, NumberUtil, InstanceUtil, ServiceUtil), Portrait Icon, Art Preload, Scale UI, Pack Beats, Training Pad.",
     "installsInto": [
       "ReplicatedStorage > Frostwork Addons",
       "ServerScriptService > Frostwork Addons",
@@ -3921,12 +3930,12 @@ cfg.Server.OfflineDataRemote = {
       "TrainingPad"
     ],
     "discovery": "the boot scripts find the Service / Controller modules by name; <Key>Bag, <Name>Loot, <Name>Modifier, <Name>Currency, <Name>Quest and <Key>Streak files define presets, tables, currencies, quests and streaks",
-    "savedData": "Server.Addons.<Addon>... (the Server root: saved, never replicates). No DefaultData edit; add Addons = {} under Server only if CleanExtraFields is on.",
+    "savedData": "Server.Addons.<Addon>... via Frostwork Storage.PlayerData (Scribe.ServerOnly in GameStorage.Data.PlayerDataConfig). Declare Addons = t.Map(t.String(), t.Any(), {}) under Server in PlayerDataConfig.",
     "frameworkEdits": 0,
-    "testedOn": "8,003 assertions across 50 standalone Luau CLI unit and snippet suites (v1.5.0), plus 821 checks in real Studio play sessions (Levels 63/63, Achievements 94/94, Codes 67/67, Purchases 48/48, Throttle 39/39, Events 37/37, Onboarding 61/61, Migrations 56/56, Offline 49/49, Settings 66/69 with the 3 misses caused by the test itself; PortraitIcon, ArtPreload, ScaleUI, PackBeats and TrainingPad extracted from Steal a Dinosaur's live UI and training pads); Shop, Analytics and Loading Screen never ran in those earlier playtest sessions; the Roblox badge call was never made for real",
+    "testedOn": "8,027 assertions across 50 standalone Luau CLI unit and snippet suites (v1.6.0 on Scribe v2.7.0), plus 821 checks in real Studio play sessions (Levels 63/63, Achievements 94/94, Codes 67/67, Purchases 48/48, Throttle 39/39, Events 37/37, Onboarding 61/61, Migrations 56/56, Offline 49/49, Settings 66/69 with the 3 misses caused by the test itself; PortraitIcon, ArtPreload, ScaleUI, PackBeats and TrainingPad extracted from Steal a Dinosaur's live UI and training pads); Shop, Analytics and Loading Screen never ran in those earlier playtest sessions; the Roblox badge call was never made for real",
     "conversions": "Settings (Preferences) and Purchases are optional versions of core pieces (SettingsService, MarketService) and coexist with them with a boot warning; Analytics is the core AnalyticsService moved unchanged, and ITS installer refuses to run in a place that still has the core copy.",
     "places": "RS, SSS, SPS and (Loading Screen only) ReplicatedFirst > Frostwork Addons; LoadingScreenBoot is a LocalScript there",
-    "version": "1.5.0"
+    "version": "1.6.0"
   },
   "new1_16_4": [
     "MarketService + MarketCatalog hardening (9 fixes); no API, NetworkBridge or DefaultData change",
@@ -3971,7 +3980,7 @@ cfg.Server.OfflineDataRemote = {
     "not run: no run_test or playtest was made for this version; the internal modules Types, Caption, Container, Dropdown, Selection, Widget and Overflow were compared by size and first lines, not line by line",
     "the old package had a PackageLink child that the imported copy does not have, so Packages > TopbarPlus is now a plain module; no copy of v3.4.0 was kept and the FrameworkBackups folder no longer exists in Steal a Fossil"
   ],
-  "codex": "v16 (2026-11-17, FGF 1.17.1 + Frostwork Addons 1.5.0; built on the v13 visual rebuild): narrative diagrams first, technical reference in a drawer at #reference; every v12 section id kept",
+  "codex": "v17 (2026-11-19, FGF 2.0.0 Scribe v2.7.0 + React-Lua 17 + Frostwork Addons 1.6.0)",
   "new1_17_1": [
     "core hardening and ergonomics across 11 framework modules (FGFVersion + FRAMEWORK_GUIDE v1.17.1); Rojo project layout added alongside Studio folders; no new remotes or config keys",
     "Packages > Chrono > Server > Receiver: OnReceive checks buffer.len(data) >= 4 before reading the tick header or calling debug.profilebegin('Receiver.OnReceive'), and checks inside the entity loop that 3 header bytes plus FULL_BYTES (18) or YAW_BYTES (14) remain before DeserializeEntityPacket",
@@ -3982,6 +3991,45 @@ cfg.Server.OfflineDataRemote = {
     "Packages > Registry & Frostwork Storage > RegistryUtil: added Registry:TryGet(target, caller?) -> Module? (and Lookup.TryGet), RegistryUtil:TryGetService(name) and RegistryUtil:TryGetController(name)",
     "Services > DeveloperPermissionsService: Init tracks Players.PlayerAdded on Registry:GetMaid(self)",
     "verified in Studio Play automated test runs in Steal a Dinosaur on 2026-11-17: clean server/client boot printing Frostwork Game Framework version: 1.17.1 with 0 errors"
+  ],
+  "playerData": {
+    "engine": "Packages > Scribe (Scribe v2.7.0)",
+    "facade": "require(Frostwork Storage.PlayerData) on both server and client",
+    "configSocket": "ReplicatedStorage > GameStorage > Data > PlayerDataConfig (Schema with Scribe.t, DataStoreName, StudioSaves, SchemaVersion, Migrations, optional Leaderboards & Leaderstats)",
+    "ready": "PlayerReady.When(player, cb) / PlayerReady.Wait(player) -> data? / PlayerReady.ForEach(cb) / PlayerReady.IsReady(player) (client: When(cb), Wait() -> data, IsReady())",
+    "zones": "normal fields = save + delta-replicate to owner; Scribe.ServerOnly(...) (Server) = save, never replicate; Scribe.SessionOnly(...) (session) = replicate, never save",
+    "stores": "live server: DataStoreName; Studio Play (StudioSaves = true): DataStoreName .. '_Studio'; automated test (__MCP_TestRunner) or MockMode = true: Scribe in-memory MockStore",
+    "superpowers": [
+      "PlayerData.Mutate(player, path, fn) batches multi-field nested edits into minimal delta diffs",
+      "PlayerData.TryHandleReceipt(player, purchaseId, fn) & HasReceipt(player, purchaseId) provide atomic idempotent receipt handling",
+      "PlayerData.OnCooldown(player, key, seconds) provides persistent server-authoritative cooldowns across reconnects",
+      "PlayerData.Server.Exchange(playerA, playerB, fn) executes atomic two-player escrow trades with automatic rollback",
+      "Native schema-bound OrderedDataStore Leaderboards in PlayerDataConfig"
+    ]
+  },
+  "ui": {
+    "engine": "React-Lua 17.0.2 (Packages > ReactLua, shims Packages > React and Packages > ReactRoblox; replaced legacy Roact in 1.18.0)",
+    "mount": "FrostworkGui.MountReact(layerNameOrParent, element, treeName?) -> unmount()",
+    "layers": {
+      "Prompt": 10,
+      "Confetti": 20,
+      "Particles": 30,
+      "Notifications": 40,
+      "Iris": 100
+    }
+  },
+  "new1_18_0": [
+    "installed jsdotlua React-Lua 17.0.2 distribution at Frostwork Storage > Packages > ReactLua with top-level shims Packages > React and Packages > ReactRoblox",
+    "added FrostworkGui.MountReact(layerNameOrContainer, element, treeName?) -> unmount() using ReactRoblox.createRoot",
+    "migrated Notification, NotificationContainer, NotificationController, SettingsMenu, SettingsController, and PromptController from legacy Roact class components to React 17 functional components and hooks",
+    "retired Frostwork Storage > Packages > Roact; verified in Studio Play with 25 React-Lua game UI controllers and 0 errors"
+  ],
+  "new2_0_0": [
+    "installed Scribe v2.7.0 at Frostwork Storage > Packages > Scribe and unified persistence/replication facade at Frostwork Storage > PlayerData",
+    "moved game-owned data schema and DataStore config into the game socket at ReplicatedStorage > GameStorage > Data > PlayerDataConfig (typed Scribe.t validators, Scribe.ServerOnly, Scribe.SessionOnly, numbered Migrations, native Leaderboards)",
+    "updated ServerServicing, ClientServicing, PlayerReady, MarketService (TryHandleReceipt/HasReceipt), SettingsService, and AnalyticsService onto Scribe v2.7.0",
+    "retired Frostwork Storage > PlayerState (ProfileStore + Replica + GetOfflineData remote), PlayerDataService, PlayerStateController, and unused RobaseWrapper (12 built-in services, 12 built-in controllers)",
+    "migrated Frostwork Addons to v1.6.0 on PlayerData (8,027/8,027 CLI assertions passing) and verified full game boot + Scribe lifecycle in Studio Play with 0 errors"
   ]
 }
 </script>
@@ -4077,7 +4125,7 @@ cfg.Server.OfflineDataRemote = {
     const BASE = [
       { n: "ChronoService", w: "Frostwork Server", p: 1000, k: "ok" },
       { n: "FormatHelper", w: "GameServer", k: "skip", why: "name does not end in Service" },
-      { n: "PlayerDataService", w: "Frostwork Server", p: 200, k: "ok" },
+      { n: "AnalyticsService", w: "Frostwork Server", p: 190, k: "ok" },
       { n: "ShopService", w: "GameServer", p: 50, k: "ok" },
       { n: "LootTable", w: "GameServer", p: 10, k: "force", why: "FW_Register = true" },
       { n: "ImportedService", w: "GameServer", k: "exclude", why: "FW_Register = false (imported helper)" },
@@ -4159,7 +4207,7 @@ cfg.Server.OfflineDataRemote = {
     const svg = document.getElementById("lifecycle-svg");
     if (!svg) return;
     const out = document.getElementById("lifecycle-readout");
-    const MODS = [["ChronoService", 1000], ["PlayerDataService", 200], ["AnalyticsService", 190], ["SettingsService", 150], ["InputService", 100], ["ToolEquipService", 90], ["MarketService", 75], ["ShopService", 50, true], ["PlotService", 40, true], ["SimulationService", 0]];
+    const MODS = [["ChronoService", 1000], ["AnalyticsService", 190], ["LeaderboardService", 120], ["SettingsService", 150], ["InputService", 100], ["ToolEquipService", 90], ["MarketService", 75], ["ShopService", 50, true], ["PlotService", 40, true], ["SimulationService", 0]];
     const COLS = ["Setup", "Init", "Start", "OnPlayerAdded", "PlayerReady.When"];
     svg.innerHTML = "";
     const st = el("style", {}, svg);
@@ -4384,15 +4432,15 @@ cfg.Server.OfflineDataRemote = {
       storeEls[k] = g;
     }
     el("rect", { x: 300, y: 40, width: 270, height: 280, rx: 12, fill: "var(--server-soft)", stroke: "var(--ghost)" }, svg);
-    txt(svg, 316, 64, "PlayerState · server", "pd-h");
-    const ROWS = { normal: { y: 100, label: "Cash · Inventory", sub: "saved · replicated" }, server: { y: 170, label: "Server", sub: "saved · never leaves the server" }, session: { y: 240, label: "session", sub: "replicated · never saved" } };
+    txt(svg, 316, 64, "PlayerData (Scribe) · server", "pd-h");
+    const ROWS = { normal: { y: 100, label: "Cash · Inventory", sub: "saved · delta-replicated" }, server: { y: 170, label: "Server (ServerOnly)", sub: "saved · never leaves the server" }, session: { y: 240, label: "session (SessionOnly)", sub: "replicated · never saved" } };
     for (const k in ROWS) { const rw = ROWS[k]; el("rect", { x: 316, y: rw.y - 18, width: 238, height: 46, rx: 8, fill: "var(--surface)", stroke: "var(--line-strong)" }, svg); txt(svg, 330, rw.y, rw.label, "pd-t"); txt(svg, 330, rw.y + 17, rw.sub, "pd-m"); }
     el("rect", { x: 660, y: 70, width: 220, height: 220, rx: 12, fill: "var(--client-soft)", stroke: "var(--rig)" }, svg);
-    txt(svg, 676, 94, "PlayerState · client copy", "pd-h");
+    txt(svg, 676, 94, "PlayerData · client mirror", "pd-h");
     el("rect", { x: 676, y: 112, width: 188, height: 40, rx: 8, fill: "var(--surface)", stroke: "var(--line-strong)" }, svg); txt(svg, 690, 136, "Cash · Inventory", "pd-t");
     el("rect", { x: 676, y: 222, width: 188, height: 40, rx: 8, fill: "var(--surface)", stroke: "var(--line-strong)" }, svg); txt(svg, 690, 246, "session", "pd-t");
-    txt(svg, 676, 186, "OnChanged → UI", "pd-m");
-    txt(svg, 610, 58, "Replica", "pd-m", { "text-anchor": "middle" });
+    txt(svg, 676, 186, "OnChanged → React UI", "pd-m");
+    txt(svg, 610, 58, "Scribe deltas", "pd-m", { "text-anchor": "middle" });
     txt(svg, 228, 30, "save on leave / autosave", "pd-m", { "text-anchor": "middle" });
     const paths = {
       repNormal: el("path", { d: "M554 104 C 610 104, 620 132, 676 132", fill: "none", stroke: "var(--line-strong)", "stroke-dasharray": "4 4" }, svg),
@@ -4758,7 +4806,7 @@ cfg.Server.OfflineDataRemote = {
   search.appendChild(el("span", null, "Filter"));
   const input = el("input");
   input.type = "search";
-  input.placeholder = "Search every release, e.g. PlayerState or Chrono";
+  input.placeholder = "Search every release, e.g. Scribe, React or Chrono";
   input.autocomplete = "off";
   input.spellcheck = false;
   input.setAttribute("aria-label", "Filter the changelog");
