@@ -77,6 +77,7 @@ export type RegistryState = {
 	ErrorState: { [Module]: { ErrorRecord } },
 	DepsValidated: boolean,
 	NextRegistrationIndex: number,
+	LifecycleMaid: Maid?,
 }
 
 export type Registry = {
@@ -93,7 +94,7 @@ export type Registry = {
 	ErrorState: { [Module]: { ErrorRecord } },
 	DepsValidated: boolean,
 	NextRegistrationIndex: number,
-
+	LifecycleMaid: Maid?,
 	Register: (self: Registry, path: string, module: ModuleScript | Module) -> (),
 	RegisterAlias: (self: Registry, alias: string, path: string) -> (),
 	Get: (self: Registry, target: Resolvable, caller: Module?) -> Module,

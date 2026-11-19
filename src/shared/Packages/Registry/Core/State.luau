@@ -30,6 +30,7 @@ function State.New(): RegistryState
 		ErrorState = setmetatable({}, { __mode = "k" }) :: any,
 		DepsValidated = false,
 		NextRegistrationIndex = 1,
+		LifecycleMaid = nil,
 	} :: RegistryState
 
 	return state
@@ -55,6 +56,7 @@ function State.Reset(state: RegistryState)
 	state.CategoryOrder = nil
 	state.DepsValidated = false
 	state.NextRegistrationIndex = 1
+	state.LifecycleMaid = nil
 end
 
 return State

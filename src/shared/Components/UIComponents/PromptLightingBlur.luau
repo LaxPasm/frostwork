@@ -45,6 +45,7 @@ function PromptLightingBlur.CancelTween()
 	local tween = PromptLightingBlur._tween
 	if tween then
 		tween:Cancel()
+		tween:Destroy()
 		PromptLightingBlur._tween = nil
 	end
 end
@@ -56,6 +57,12 @@ function PromptLightingBlur.TweenTo(fade: number)
 	local targetSize = fade * BLUR_SIZE
 	local tween = TweenService:Create(blur, TWEEN_INFO, { Size = targetSize })
 	PromptLightingBlur._tween = tween
+	tween.Completed:Once(function()
+		if PromptLightingBlur._tween == tween then
+			PromptLightingBlur._tween = nil
+		end
+		tween:Destroy()
+	end)
 	tween:Play()
 end
 

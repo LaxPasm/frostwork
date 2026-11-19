@@ -149,8 +149,8 @@ local function readWander(options: any, fallbackCenter: Vector3): { [string]: an
 end
 
 -- Per-agent tracking of the last goal fed to AgentMover (per worker VM; a handoff wipes it).
-local LastSentGoal: { [Instance]: Vector3 } = {}
-local LastSentAt: { [Instance]: number } = {}
+local LastSentGoal: { [Instance]: Vector3 } = setmetatable({}, { __mode = "k" }) :: any
+local LastSentAt: { [Instance]: number } = setmetatable({}, { __mode = "k" }) :: any
 
 -- // Spawn / Despawn / Stasis -------------------------------------------------
 function Behavior:Spawn(Character: Model, Position: Vector3, TruePosition: boolean, Args: { [string]: any }?, _npcMaid: any)

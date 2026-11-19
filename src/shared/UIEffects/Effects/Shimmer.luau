@@ -113,11 +113,17 @@ local function ensureGradient(state: ShimmerState): UIGradient?
 	if gradient ~= nil and gradient.Parent == target then
 		return gradient
 	end
+	if state.tween ~= nil then
+		state.tween:Destroy()
+		state.tween = nil
+	end
+	if gradient ~= nil then
+		gradient:Destroy()
+	end
 	gradient = Instance.new("UIGradient")
 	gradient.Name = GRADIENT_NAME
 	gradient.Parent = target
 	state.gradient = gradient
-	state.tween = nil
 	return gradient
 end
 
@@ -183,8 +189,12 @@ function Effect.Play(state: ShimmerState, config: {[string]: any}, onComplete: (
 		state.tween:Destroy()
 	end
 	state.tween = tween
-	tween.Completed:Connect(function(playbackState)
+	tween.Completed:Once(function(playbackState)
+		if state.tween ~= tween then
+			return
+		end
 		state.tween = nil
+		tween:Destroy()
 		if playbackState == Enum.PlaybackState.Completed then
 			onComplete()
 		end

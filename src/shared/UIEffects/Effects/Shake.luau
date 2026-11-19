@@ -133,8 +133,11 @@ function Effect.Play(state: ShakeState, config: {[string]: any}, onComplete: () 
 			{ Position = base + leg }
 		)
 		state.tween = tween
-		tween.Completed:Connect(function(playbackState)
-			state.tween = nil
+		tween.Completed:Once(function(playbackState)
+			if state.tween == tween then
+				state.tween = nil
+			end
+			tween:Destroy()
 			if playbackState == Enum.PlaybackState.Completed then
 				playNext()
 			end

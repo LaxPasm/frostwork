@@ -129,8 +129,12 @@ function Effect.Play(state: BorderGlowState, config: {[string]: any}, onComplete
 		state.tween:Destroy()
 	end
 	state.tween = tween
-	tween.Completed:Connect(function(playbackState)
+	tween.Completed:Once(function(playbackState)
+		if state.tween ~= tween then
+			return
+		end
 		state.tween = nil
+		tween:Destroy()
 		if playbackState == Enum.PlaybackState.Completed then
 			onComplete()
 		end

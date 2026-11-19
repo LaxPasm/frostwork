@@ -24,7 +24,7 @@ local AgentEvents = require(AIEngine.Package:WaitForChild("Agents"):WaitForChild
 local DEFAULT_BEHAVIOR = "HybridRig"
 
 local AgentSpawner = {}
-AgentSpawner.Maids = {} :: { [Instance]: any }
+AgentSpawner.Maids = setmetatable({}, { __mode = "k" }) :: any
 
 local function onDeath(NPC: Instance)
 	-- Health:Kill already marked Dead and fired NPCDied; anything else that took health to 0 (a Humanoid

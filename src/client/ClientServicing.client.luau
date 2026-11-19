@@ -8,17 +8,24 @@ local FrostworkClient = script.Parent
 local FrostworkStorage = ReplicatedStorage:WaitForChild("Frostwork Storage")
 
 -- // Packages Import
-local Packages = ReplicatedStorage:WaitForChild("Frostwork Storage"):WaitForChild("Packages")
+local Packages = FrostworkStorage:WaitForChild("Packages")
 local Registry = require(Packages:WaitForChild("Registry"))
 
-
---[[ // Discovery (FGF 1.10), the same rules as ServerServicing:
+--[[ // Discovery (FGF 1.10+), the same rules as ServerServicing:
 	* registers names ending in "Controller", or any ModuleScript with the attribute FW_Register = true;
 	  FW_Register = false keeps a "...Controller" module out.
 	* a second module with an already-registered name is reported and skipped.
 	* failures are red ERRORS and repeated in the summary; a "." in a name warns. ]]
 local function report(message: string)
 	task.spawn(error, message, 0)
+end
+
+-- // Boot PlayerData (Scribe Client) immediately so the Hello handshake starts right away
+local pdOk, pdErr = pcall(function()
+	require(FrostworkStorage:WaitForChild("PlayerData"))
+end)
+if not pdOk then
+	report("[ClientServicing] Failed to initialize PlayerData (Scribe): " .. tostring(pdErr))
 end
 
 local function shouldRegister(module: ModuleScript): boolean

@@ -6,7 +6,7 @@
 	====================================================================
 	Frostwork Game Framework — Built-in notification toast system.
 
-	Built with Roact. Mounts under FrostworkGui's "Notifications" layer.
+	Built with React-Lua. Mounts under FrostworkGui's "Notifications" layer.
 
 	API:
 		NotificationController:Show(message, type, duration, style)
@@ -24,7 +24,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local FrostworkStorage = ReplicatedStorage:WaitForChild("Frostwork Storage")
 local Packages = FrostworkStorage:WaitForChild("Packages")
 local Registry = require(Packages:WaitForChild("Registry"))
-local Roact = require(Packages:WaitForChild("Roact"))
+local React = require(Packages:WaitForChild("React"))
 local NetworkBridge = require(FrostworkStorage:WaitForChild("NetworkBridge"))
 
 local UIComponents = FrostworkStorage:WaitForChild("Components"):WaitForChild("UIComponents")
@@ -41,26 +41,48 @@ export type ActiveNotification = {
 	isExiting: boolean,
 }
 
+type MountHandle = {
+	Root: any,
+	Render: (nextEl: any) -> (),
+	Unmount: () -> (),
+}
+
 local NotificationController = {
 	Category = "Controllers",
 }
 
 local _notifications: { ActiveNotification } = {}
 local _nextId = 0
-local _roactHandle: any = nil
+local _mountHandle: MountHandle? = nil
 local _exitTimers: { [string]: thread } = {}
 
+local function _snapshotNotifications(): { ActiveNotification }
+	local snapshot: { ActiveNotification } = {}
+	for i, n in ipairs(_notifications) do
+		snapshot[i] = {
+			id = n.id,
+			message = n.message,
+			type = n.type,
+			style = n.style,
+			isExiting = n.isExiting,
+		}
+	end
+	return snapshot
+end
+
 local function _updateTree()
-	local element = Roact.createElement(NotificationStack, {
-		notifications = _notifications,
+	if not _mountHandle then
+		return
+	end
+
+	local element = React.createElement(NotificationStack, {
+		notifications = _snapshotNotifications(),
 		onExitComplete = function(id: string)
 			NotificationController:_onExitComplete(id)
 		end,
 	})
 
-	if _roactHandle then
-		_roactHandle = Roact.update(_roactHandle, element)
-	end
+	_mountHandle.Render(element)
 end
 
 function NotificationController:_onExitComplete(id: string)
@@ -112,26 +134,25 @@ end
 
 function NotificationController:Start()
 	local localPlayer = Players.LocalPlayer
-	if not localPlayer then
+	if not localPlayer or not localPlayer:FindFirstChild("PlayerGui") then
 		return
 	end
 
 	local maid = Registry:GetMaid(self)
 
-	-- Mount Roact tree
-	local layer = FrostworkGui.GetLayer("Notifications")
-	local element = Roact.createElement(NotificationStack, {
-		notifications = {},
+	-- Mount React tree synchronously onto the Notifications layer
+	local element = React.createElement(NotificationStack, {
+		notifications = _snapshotNotifications(),
 		onExitComplete = function(id: string)
 			self:_onExitComplete(id)
 		end,
 	})
-	_roactHandle = Roact.mount(element, layer)
+	_mountHandle = FrostworkGui.MountReact("Notifications", element)
 
 	maid:Track(function()
-		if _roactHandle then
-			Roact.unmount(_roactHandle)
-			_roactHandle = nil
+		if _mountHandle then
+			_mountHandle.Unmount()
+			_mountHandle = nil
 		end
 		for id, timer in pairs(_exitTimers) do
 			pcall(task.cancel, timer)

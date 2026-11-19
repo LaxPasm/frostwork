@@ -493,7 +493,11 @@ function AIEngineController:Init(registry: any)
 	-- Render workers find these by name: the mount event (a BindableEvent, so it reaches this VM from an
 	-- Actor) and the staging folder rigs wait in while culled.
 	local mountEvent = findOrMake(ReplicatedStorage, "BindableEvent", Names.RigMountingEvent) :: BindableEvent
-	mountEvent.Event:Connect(onRigMounting)
+	local maid = self._registry:GetMaid(self)
+	local mountConn = mountEvent.Event:Connect(onRigMounting)
+	if maid then
+		maid:Track(mountConn)
+	end
 	StagingFolder = findOrMake(ReplicatedStorage, "Folder", Names.StagingFolder) :: Folder
 
 	RenderWorkerPool = require(AIEngine.Package:WaitForChild("Rendering"):WaitForChild("RenderWorkerPool"))

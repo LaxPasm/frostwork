@@ -30,8 +30,8 @@ export type FunnelStepDefinition = {
 
 	--[[ What the player actually did, in words. Shows up on the dashboard, so
 	     write it for whoever reads the funnel chart, not for the call site.
-	     No "." (the onboarding record persists under a PlayerState path and
-	     PlayerState splits paths on dots), max 64 characters. ]]
+	     No "." (the onboarding record persists under a dot-delimited PlayerData
+	     path), max 64 characters. ]]
 	name: string,
 
 	--[[ Opt in to being fired from the client via
@@ -155,7 +155,7 @@ return {
 	--[[ THE ONBOARDING FUNNEL - the engine's one built-in one-time funnel.
 
 	     One per experience, and one pass per PLAYER, not per session: the
-	     service persists completed steps under the server-only PlayerState
+	     service persists completed steps under the server-only PlayerData
 	     root "Server.Analytics.Onboarding", so a rejoin does not re-log.
 
 	     Use this for the things a player only ever does once - first join,

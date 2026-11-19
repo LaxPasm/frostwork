@@ -186,8 +186,12 @@ function Effect.Play(state: ReadyFlashState, config: {[string]: any}, onComplete
 		state.tween:Destroy()
 	end
 	state.tween = tween
-	tween.Completed:Connect(function(playbackState)
+	tween.Completed:Once(function(playbackState)
+		if state.tween ~= tween then
+			return
+		end
 		state.tween = nil
+		tween:Destroy()
 		if state.overlay ~= nil then
 			state.overlay.Visible = false
 		end

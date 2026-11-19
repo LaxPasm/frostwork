@@ -467,7 +467,7 @@ footer{margin-top:64px;padding-top:18px;border-top:1px solid var(--line);font-si
 <aside class="rail">
   <div class="brand">
     <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><rect x="1" y="1" width="32" height="32" rx="8" fill="var(--ink)"/><path d="M17 6v22" stroke="var(--teal)" stroke-width="2.4" stroke-linecap="round"/><path d="M7.5 11.5l19 11" stroke="var(--ghost)" stroke-width="2.4" stroke-linecap="round"/><path d="M26.5 11.5l-19 11" stroke="var(--rig)" stroke-width="2.4" stroke-linecap="round"/><path d="M14 8.2l3 2.2 3-2.2M14 25.8l3-2.2 3 2.2" stroke="var(--surface)" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    <div><b>Frostwork Codex</b><span>FGF v1.17.1</span></div>
+    <div><b>Frostwork Codex</b><span>FGF v2.0.0</span></div>
   </div>
   <nav class="toc" id="toc" aria-label="Contents">
     <ol>
@@ -504,25 +504,25 @@ footer{margin-top:64px;padding-top:18px;border-top:1px solid var(--line);font-si
       <h1>Write small <span class="g">modules</span>.<br>Frostwork <span class="r">runs</span> the rest.</h1>
       <p class="lede">FGF is the base every one of these Roblox games starts from. You write plain ModuleScripts. The framework finds them by name, starts them in a fixed order, and hands them networking, smooth replication, saved player data, settings, input, UI layers, an NPC engine and a debug panel.</p>
       <div class="facts">
-        <span class="fact"><b>v1.17.1</b> current</span>
-        <span class="fact"><b>3</b> lifecycle stages</span>
-        <span class="fact"><b>13</b> built-in services</span>
-        <span class="fact"><b>13</b> built-in controllers</span>
+        <span class="fact"><b>v2.0.0</b> current</span>
+        <span class="fact"><b>Scribe v2.7</b> player data</span>
+        <span class="fact"><b>React-Lua 17</b> UI</span>
+        <span class="fact"><b>12</b> built-in services</span>
+        <span class="fact"><b>12</b> built-in controllers</span>
         <span class="fact"><b>255</b> remote slots</span>
-        <span class="fact"><b>0</b> manifests</span>
         <span class="fact"><b>Proprietary</b> Frostwork Productions only</span>
       </div>
-      <p class="agent-note">Developers and AI agents: every API, config key, recipe and trap is in the <a href="#reference">technical reference</a> at the end, with a JSON fact sheet and a copyable brief.</p>
+      <p class="agent-note">Developers and AI agents: every API, config key, recipe and trap is in the <a href="#reference">technical reference</a> at the end (`README.md`, `CHANGELOG.md`, and `src/shared/FRAMEWORK_GUIDE.server.luau` cover the complete FGF v2.0.0 Scribe v2.7.0 + React-Lua 17 API).</p>
     </div>
     <figure class="console" style="margin:0">
       <div class="cbar"><span class="dots"><i></i><i></i><i></i></span><span>Output · a healthy boot</span><button type="button" class="copy" id="boot-replay" style="position:static">Replay</button></div>
       <pre id="boot-console" aria-live="off"><span class="dim">[ServerServicing]</span> Bootstrapping...
-<span class="dim">[PlayerState]</span> Mock data (scope Testing, Studio)
-<span class="dim">[ServerServicing]</span> Registered <span class="hl">13</span> services, <span class="ok">0 failed</span>.
+<span class="dim">[Scribe]</span> Running Scribe v2.7.0. Server is now initialized
+<span class="dim">[ServerServicing]</span> Registered <span class="hl">12</span> services, <span class="ok">0 failed</span>.
 Chrono v2.2.1 Started.
 <span class="dim">[ServerServicing]</span> RunLifecycle completed.
-<span class="dim">[ServerServicing]</span> Frostwork Game Framework version: 1.17.1
-<span class="dim">[ClientServicing]</span> Registered 13 controllers, <span class="ok">0 failed</span>.</pre>
+<span class="dim">[ServerServicing]</span> Frostwork Game Framework version: 2.0.0
+<span class="dim">[ClientServicing]</span> Registered 12 controllers, <span class="ok">0 failed</span>.</pre>
     </figure>
   </div>
 </section>
@@ -549,16 +549,16 @@ Chrono v2.2.1 Started.
           <text class="hd" x="30" y="40">ReplicatedStorage</text><text class="tm" x="30" y="58">both sides see it</text>
           <rect class="fw" x="30" y="72" width="248" height="150" rx="9" fill="var(--teal-soft)" stroke="var(--teal)"/>
           <text class="hd" x="44" y="96" style="fill:var(--teal)">Frostwork Storage</text>
-          <text class="tm" x="44" y="118">Packages · PlayerState</text><text class="tm" x="44" y="136">NetworkBridge · ChronoConfig</text><text class="tm" x="44" y="154">AIEngineConfig · Components</text><text class="tm" x="44" y="172">UIEffects · Simulations</text><text class="tm" x="44" y="190">FRAMEWORK_GUIDE</text>
+          <text class="tm" x="44" y="118">Packages · PlayerData (Scribe)</text><text class="tm" x="44" y="136">NetworkBridge · ChronoConfig</text><text class="tm" x="44" y="154">React / ReactRoblox · Components</text><text class="tm" x="44" y="172">UIEffects · Simulations</text><text class="tm" x="44" y="190">FRAMEWORK_GUIDE</text>
           <rect class="sk" x="30" y="236" width="248" height="62" rx="9" fill="none" stroke="var(--teal)"/>
-          <text class="hd" x="44" y="260">GameStorage</text><text class="tm" x="44" y="280">your configs and shared helpers</text>
+          <text class="hd" x="44" y="260">GameStorage</text><text class="tm" x="44" y="280">Data/PlayerDataConfig · Config · UI</text>
         </g>
         <g class="k">
           <rect class="col" x="310" y="14" width="280" height="300" rx="12"/>
           <text class="hd" x="326" y="40">ServerScriptService</text><text class="tm" x="326" y="58">the server only</text>
           <rect class="fw" x="326" y="72" width="248" height="150" rx="9" fill="var(--ghost-soft)" stroke="var(--ghost)"/>
           <text class="hd" x="340" y="96" style="fill:var(--ghost)">Frostwork Server</text>
-          <text class="tm" x="340" y="118">ServerServicing (boot)</text><text class="tm" x="340" y="136">Services · 13 built-ins</text><text class="tm" x="340" y="154">ServerPackages</text><text class="tm" x="340" y="172">FGFVersion "1.17.1"</text>
+          <text class="tm" x="340" y="118">ServerServicing (boot)</text><text class="tm" x="340" y="136">Services · 12 built-ins</text><text class="tm" x="340" y="154">ServerPackages</text><text class="tm" x="340" y="172">FGFVersion "2.0.0"</text>
           <rect class="sk" x="326" y="236" width="248" height="62" rx="9" fill="none" stroke="var(--ghost)"/>
           <text class="hd" x="340" y="260">GameServer</text><text class="tm" x="340" y="280">your …Service modules</text>
         </g>
@@ -567,7 +567,7 @@ Chrono v2.2.1 Started.
           <text class="hd" x="622" y="40">StarterPlayerScripts</text><text class="tm" x="622" y="58">each player's client</text>
           <rect class="fw" x="622" y="72" width="248" height="150" rx="9" fill="var(--rig-soft)" stroke="var(--rig)"/>
           <text class="hd" x="636" y="96" style="fill:var(--rig)">Frostwork Client</text>
-          <text class="tm" x="636" y="118">ClientServicing (boot)</text><text class="tm" x="636" y="136">Controllers · 13 built-ins</text>
+          <text class="tm" x="636" y="118">ClientServicing (boot)</text><text class="tm" x="636" y="136">Controllers · 12 built-ins</text>
           <rect class="sk" x="622" y="236" width="248" height="62" rx="9" fill="none" stroke="var(--rig)"/>
           <text class="hd" x="636" y="260">GameClient</text><text class="tm" x="636" y="280">your …Controller modules</text>
         </g>
@@ -814,10 +814,12 @@ end)</code></pre></div>
 <!-- ============================== VERSIONS ============================== -->
 <section id="versions">
   <span class="eyebrow"><i></i>In practice · versions</span>
-  <h2>Nineteen versions, seventeen of them measured</h2>
-  <p class="lede">Every API on this page was checked against the FGF source in a live place across October and November 2026: 1.15.0, plus 1.16.0's AI Engine changes, 1.16.1's PlayerState fix, 1.16.2's two leaderboard gotchas, 1.16.3's Firebase leaderboard notes, 1.16.4's Market fixes, the remote fixes of 1.16.5 and 1.16.6, 1.16.7's Chrono clock check, and 1.17.1's Chrono, Market, Settings, PlayerReady and Registry hardening (verified in Studio Play). 1.16.8 updates TopbarPlus to v3.5.0 (compared by reading the sources) and 1.17.0 moves LeaderboardService from Firebase to OrderedDataStores (Luau-validated). 1.10.0 fixed in code the traps the guide used to warn about.</p>
+  <h2>Twenty-one versions, Play-verified end-to-end</h2>
+  <p class="lede">FGF 2.0.0 unifies player persistence, typed replication, leaderboards, monetization receipts, and atomic escrow trading on <b>Scribe v2.7.0</b> (<code>Frostwork Storage.PlayerData</code> + <code>GameStorage.Data.PlayerDataConfig</code>), and FGF 1.18.0 upgrades all built-in UI components and controllers to <b>React-Lua 17</b> (<code>Packages.React</code>, <code>Packages.ReactRoblox</code>, <code>FrostworkGui.MountReact</code>), retiring legacy <code>PlayerState</code> and <code>Roact</code>.</p>
   <ol class="vstrip">
-    <li class="now"><span class="v"><a href="#rel-1-17-1">1.17.1</a></span><p>Hardens Chrono remotes, MarketService, SettingsService and PlayerReady; adds TryGet and PlayerReady.Wait.</p></li>
+    <li class="now"><span class="v">2.0.0</span><p>Migrated player data &amp; replication to Scribe v2.7.0 (PlayerData, PlayerDataConfig socket, PlayerReady); retired legacy PlayerState.</p></li>
+    <li><span class="v">1.18.0</span><p>Installed React-Lua 17 (Packages.React, ReactRoblox, FrostworkGui.MountReact); migrated built-in UI &amp; retired legacy Roact.</p></li>
+    <li><span class="v"><a href="#rel-1-17-1">1.17.1</a></span><p>Hardens Chrono remotes, MarketService, SettingsService and PlayerReady; adds TryGet and PlayerReady.Wait.</p></li>
     <li><span class="v"><a href="#rel-1-17-0">1.17.0</a></span><p>LeaderboardService moves from Firebase to Roblox OrderedDataStores. No secret ships in the place file.</p></li>
     <li><span class="v"><a href="#rel-1-16-8">1.16.8</a></span><p>TopbarPlus updated from v3.4.0 to v3.5.0. No game code changed.</p></li>
     <li><span class="v"><a href="#rel-1-16-7">1.16.7</a></span><p>Chrono checks the clock a client sends before it relays it to the other clients.</p></li>

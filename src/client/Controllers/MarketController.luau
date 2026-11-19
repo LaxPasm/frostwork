@@ -53,7 +53,15 @@ function MarketController:_promptWithBackdrop(
 		promptController:Hide()
 	end)
 
-	promptFn()
+	local ok, err = pcall(promptFn)
+	if not ok then
+		if connection then
+			connection:Disconnect()
+			connection = nil
+		end
+		promptController:Hide()
+		error(err, 2)
+	end
 end
 
 local function didPurchaseDeveloperProduct(_userId: number, _productId: number, isPurchased: boolean): boolean

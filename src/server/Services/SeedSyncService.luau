@@ -17,6 +17,10 @@ local SeedSyncService = {
 
 function SeedSyncService:Init()
     local maid = Registry:GetMaid(self)
+    local existing = ReplicatedStorage:FindFirstChild("SeedValue")
+    if existing then
+        existing:Destroy()
+    end
     local SeedVal = Instance.new("NumberValue")
     SeedVal.Name = "SeedValue"
     SeedVal.Value = time()
@@ -32,7 +36,6 @@ function SeedSyncService:Init()
         LastUpdate = CurrentTime
         SeedVal.Value = CurrentTime
     end)
-    self.Maid:Track(conn)
     maid:Track(conn)
     maid:Track(function()
         if SeedVal.Parent then

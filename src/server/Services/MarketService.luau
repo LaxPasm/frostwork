@@ -6,7 +6,7 @@
 	  * A product with NO registered handler is NOT granted. It returns NotProcessedYet, so Roblox retries
 	    the receipt later and refunds the player if it is never granted. (It used to return PurchaseGranted
 	    "to avoid retries", which charged players for nothing whenever a handler failed to load.)
-	  * A buyer whose data has not loaded gets NotProcessedYet too, so handlers can write PlayerState safely.
+	  * A buyer whose data has not loaded gets NotProcessedYet too, so handlers can write PlayerData safely.
 	  * A PurchaseId is granted at most ONCE. Granted ids are recorded in the buyer's profile under
 	    Server.ProcessedReceipts (the newest RECEIPT_HISTORY are kept); a repeat is acknowledged without
 	    calling the handler again.
@@ -15,8 +15,8 @@
 
 	WHAT "GRANTED" MEANS (read this before selling anything you cannot afford to lose): PurchaseGranted is returned
 	as soon as the profile changes IN MEMORY. If the server crashes before the profile's next save, the item AND the
-	receipt are both lost, and Roblox will not send that purchase again. A game that cannot accept that must save its
-	own record before the handler returns.
+	receipt are both lost, and Roblox will not send that purchase again. A game that cannot accept that must flush its
+	profile (`PlayerData.Server.Flush(player)`) before the handler returns.
 
 	GAME PASS OWNERSHIP from the client goes through NetworkBridge.MarketOwnsGamePass (request/response),
 	with the answer cached per player and pass for OWNS_CACHE_SECONDS. (It used to be a raw RemoteFunction
@@ -43,11 +43,10 @@ local Packages = FrostworkStorage:WaitForChild("Packages")
 local Registry = require(Packages:WaitForChild("Registry"))
 local Catalog = require(FrostworkStorage:WaitForChild("MarketCatalog"))
 local NetworkBridge = require(FrostworkStorage:WaitForChild("NetworkBridge"))
-local PlayerState = require(FrostworkStorage:WaitForChild("PlayerState"):WaitForChild("PlayerStateServer"))
+local PlayerData = require(FrostworkStorage:WaitForChild("PlayerData"))
 
 export type ProductReceiptHandler = (player: Player, receiptInfo: any) -> Enum.ProductPurchaseDecision | boolean
 
-local RECEIPTS_PATH = "Server.ProcessedReceipts"
 local RECEIPT_HISTORY = 100 -- granted PurchaseIds remembered per player
 local OWNS_CACHE_SECONDS = 5
 
@@ -145,16 +144,24 @@ function MarketService:HasReceipt(player: Player, purchaseId: string): boolean
 	if not player or typeof(purchaseId) ~= "string" or purchaseId == "" then
 		return false
 	end
-	if not PlayerState.IsPlayerDataReady(player) then
+	local data = PlayerData.TryGet(player)
+	if not data then
 		return false
 	end
-	local history = PlayerState.GetPath(player, RECEIPTS_PATH)
+	local history = data.Server.ProcessedReceipts.Get()
 	return typeof(history) == "table" and history[purchaseId] ~= nil
 end
 
 function MarketService:_recordReceipt(player: Player, purchaseId: string)
-	PlayerState.SetInDict(player, RECEIPTS_PATH, purchaseId, os.time())
-	local history = PlayerState.GetPath(player, RECEIPTS_PATH)
+	local data = PlayerData.TryGet(player)
+	if not data then
+		error("Player data is not ready for " .. player.Name)
+	end
+
+	local receipts = data.Server.ProcessedReceipts
+	receipts.Child(purchaseId).Set(os.time())
+
+	local history = receipts.Get()
 	if typeof(history) ~= "table" then
 		return
 	end
@@ -176,7 +183,7 @@ function MarketService:_recordReceipt(player: Player, purchaseId: string)
 		return tostring(a.id) < tostring(b.id)
 	end)
 	for i = 1, math.min(total - RECEIPT_HISTORY, #others) do
-		PlayerState.RemoveFromDict(player, RECEIPTS_PATH, others[i].id)
+		receipts.Remove(others[i].id)
 	end
 end
 
@@ -228,6 +235,17 @@ function MarketService._runHandler(
 end
 
 function MarketService:_HandleReceipt(receiptInfo: any): Enum.ProductPurchaseDecision
+	-- Coexistence bridge: if Scribe owns this developer product (registered in PlayerDataConfig.Products
+	-- or RetiredProducts with OwnReceipts = false), let Scribe's durable transaction/AwaitSave handler
+	-- process it first. Unregistered products return nil and fall through to MarketService handlers.
+	local serverApi: any = (PlayerData :: any).Server
+	if type(serverApi) == "table" and type(serverApi.TryHandleReceipt) == "function" then
+		local okScribe, scribeDecision = pcall(serverApi.TryHandleReceipt, receiptInfo)
+		if okScribe and typeof(scribeDecision) == "EnumItem" and scribeDecision.EnumType == Enum.ProductPurchaseDecision then
+			return scribeDecision
+		end
+	end
+
 	local productId = receiptInfo.ProductId
 	local purchaseId = tostring(receiptInfo.PurchaseId)
 	local handler = self._productHandlers[productId]
@@ -238,13 +256,14 @@ function MarketService:_HandleReceipt(receiptInfo: any): Enum.ProductPurchaseDec
 	end
 
 	-- Never yields: a buyer whose profile is not loaded yet is simply asked again later.
-	if not PlayerState.IsPlayerDataReady(buyingPlayer) then
+	local data = PlayerData.TryGet(buyingPlayer)
+	if not data then
 		return Enum.ProductPurchaseDecision.NotProcessedYet
 	end
 
 	-- Before the handler lookup on purpose: a repeat of a receipt that was granted is always acknowledged, even if the
 	-- handler for that product is no longer registered.
-	local history = PlayerState.GetPath(buyingPlayer, RECEIPTS_PATH)
+	local history = data.Server.ProcessedReceipts.Get()
 	if typeof(history) == "table" and history[purchaseId] ~= nil then
 		return Enum.ProductPurchaseDecision.PurchaseGranted -- already granted once; do not grant again
 	end
@@ -326,13 +345,13 @@ function MarketService:Start()
 
 	if game:GetService("RunService"):IsStudio() and pcall(Catalog.ResolveDeveloperProduct, "TestDevProduct") then
 		self:RegisterDeveloperProductReceiptHandler("TestDevProduct", function(player: Player, receiptInfo: any)
-		print(
-			("[MarketService]: TestDevProduct granted for %s (Purchase %s)"):format(
-				player.Name,
-				tostring(receiptInfo.PurchaseId)
+			print(
+				("[MarketService]: TestDevProduct granted for %s (Purchase %s)"):format(
+					player.Name,
+					tostring(receiptInfo.PurchaseId)
+				)
 			)
-		)
-		return Enum.ProductPurchaseDecision.PurchaseGranted
+			return Enum.ProductPurchaseDecision.PurchaseGranted
 		end)
 	end
 end

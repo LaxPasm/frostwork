@@ -23,6 +23,10 @@ function Destroy.Run(state: RegistryState, registry: Registry)
 	local targets = CollectTargets.Run(state)
 	InvokeDestroy.Run(state, targets, registry)
 
+	if state.LifecycleMaid then
+		state.LifecycleMaid:CleanUp()
+		state.LifecycleMaid = nil
+	end
 	table.clear(state.InitOrder)
 end
 

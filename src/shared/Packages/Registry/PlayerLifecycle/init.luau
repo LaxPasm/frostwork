@@ -35,10 +35,9 @@ local PlayerLifecycle = {}
 
 	CONTRACT: these fire on the RAW Roblox events. There is no
 	data-readiness guarantee - a module that needs loaded player data
-	calls PlayerDataService:ListenToReady(player, cb) inside its own handler
-	(there is no PlayerReady module in the framework), exactly as it would
-	with a hand-rolled Players.PlayerAdded connection. Priority orders the
-	ORDER modules see each player in, nothing more.
+	uses PlayerData.OnPlayerReady(cb) or PlayerReady.When(player, cb) inside its
+	own handler, exactly as it would with a hand-rolled Players.PlayerAdded
+	connection. Priority orders the ORDER modules see each player in, nothing more.
 
 	@param state RegistryState The registry (state + hooks).
 ]]
@@ -50,10 +49,20 @@ function PlayerLifecycle.Wire(state)
 	local sortedPlayer = SortByPriority.Run(state, playerTargets)
 	local sortedCharacter = SortByPriority.Run(state, characterTargets)
 
+	if state.LifecycleMaid then
+		state.LifecycleMaid:CleanUp()
+		state.LifecycleMaid = nil
+	end
+
 	local maid = Maid.New()
-	local characterConns = {}
+	state.LifecycleMaid = maid
+	local characterConns: { [Player]: RBXScriptConnection } = setmetatable({}, { __mode = "k" }) :: any
 
 	local function hookCharacter(player: Player)
+		local prev = characterConns[player]
+		if prev then
+			prev:Disconnect()
+		end
 		-- An existing character (Play Solo / hot reload) fires immediately.
 		if player.Character then
 			InvokeCharacterAdded.Run(state, sortedCharacter, player, player.Character)
@@ -84,6 +93,13 @@ function PlayerLifecycle.Wire(state)
 			characterConns[player] = nil
 		end
 	end))
+
+	maid:Track(function()
+		for player, conn in pairs(characterConns) do
+			conn:Disconnect()
+			characterConns[player] = nil
+		end
+	end)
 end
 
 return PlayerLifecycle

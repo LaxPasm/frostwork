@@ -1,8 +1,8 @@
-# Frostwork Game Framework (FGF v1.17.1)
+# Frostwork Game Framework (FGF v2.0.0)
 
 A single-registry, lifecycle-driven Roblox game framework written in `--!strict` Luau.
 
-Write small `...Service` and `...Controller` modules; Frostwork discovers them automatically, runs their lifecycle in deterministic `Priority` order, replicates and persists player data through **PlayerState** (ProfileStore + Replica), multiplexes all networking over **NetworkBridge** (QuickNet), interpolates player and NPC movement via **Chrono**, and runs parallel NPC navigation/rendering through the optional **AI Engine 4.1**.
+Write small `...Service` and `...Controller` modules; Frostwork discovers them automatically, runs their lifecycle in deterministic `Priority` order, persists and replicates typed player data through **PlayerData** (**Scribe v2.7.0** over ProfileStore), multiplexes custom networking over **NetworkBridge** (QuickNet), interpolates player and NPC movement via **Chrono**, renders declarative client UI through **React-Lua 17** (`Packages.React` & `Packages.ReactRoblox` + `FrostworkGui.MountReact`), and runs parallel NPC navigation/rendering through the optional **AI Engine 4.1**.
 
 > **License:** Proprietary — Copyright (c) 2026 Frostwork Productions. For Frostwork Productions usage only. See [LICENSE](LICENSE).
 
@@ -16,16 +16,16 @@ This repository is structured as a Rojo project mapping the three Frostwork fold
 
 | Repo folder | Roblox Studio path | Purpose |
 |---|---|---|
-| `src/shared/` | `ReplicatedStorage > Frostwork Storage` | Shared packages (`Registry`, `QuickNet`, `Chrono`, `AIEngine`, `FriendslistAppearance`, `ModelTools`, `Signal`, `Maid`, `TopbarPlus`, `Iris`, `Roact`), `PlayerState`, `PlayerReady`, `RegistryUtil`, `NetworkBridge`, `MarketCatalog`, `UIEffects`, `UIComponents`, `FRAMEWORK_GUIDE`. |
-| `src/server/` | `ServerScriptService > Frostwork Server` | `ServerServicing` bootstrapper, `FGFVersion`, `Services/` (13 built-in services), and `ServerPackages/` (`AIEngineServer`, `RobaseWrapper`). |
-| `src/client/` | `StarterPlayer > StarterPlayerScripts > Frostwork Client` | `ClientServicing` bootstrapper and `Controllers/` (13 built-in controllers). |
+| `src/shared/` | `ReplicatedStorage > Frostwork Storage` | Shared packages (`Registry`, `Scribe`, `QuickNet`, `Chrono`, `AIEngine`, `FriendslistAppearance`, `ModelTools`, `Signal`, `Maid`, `TopbarPlus`, `Iris`, `React`, `ReactRoblox`, `ReactLua`), `PlayerData`, `PlayerDataConfig`, `PlayerReady`, `RegistryUtil`, `NetworkBridge`, `MarketCatalog`, `UIEffects`, `UIComponents`, `FRAMEWORK_GUIDE`. |
+| `src/server/` | `ServerScriptService > Frostwork Server` | `ServerServicing` bootstrapper, `FGFVersion`, `Services/` (12 built-in services), and `ServerPackages/` (`AIEngineServer`). |
+| `src/client/` | `StarterPlayer > StarterPlayerScripts > Frostwork Client` | `ClientServicing` bootstrapper and `Controllers/` (12 built-in controllers). |
 
 ### Your Game Sockets
 
 Create three folders for your own game code (Frostwork never overwrites them):
 
 - **`ServerScriptService > GameServer`** — your `*Service` ModuleScripts
-- **`ReplicatedStorage > GameStorage`** — your shared configs, pure logic, and UI modules (names must not end in `Service` or `Controller`)
+- **`ReplicatedStorage > GameStorage`** — your shared configs (`GameStorage > Data > PlayerDataConfig`), pure logic, and UI modules (names must not end in `Service` or `Controller`)
 - **`StarterPlayer > StarterPlayerScripts > GameClient`** — your `*Controller` ModuleScripts
 
 ---
@@ -39,34 +39,33 @@ Create three folders for your own game code (Frostwork never overwrites them):
 - **Player hooks (FGF 1.8+):** Implement `:OnPlayerAdded(player)` and/or `:OnCharacterAdded(player, character)` on any registered service or controller; the Registry wires and backfills them automatically after `Start`.
 - **Lookups & Maids:**
   - `Registry:Get(nameOrPath)` — returns the registered module (throws if missing).
-  - `Registry:TryGet(nameOrPath)` — returns the registered module or `nil` if not registered (new in `1.17.1`).
+  - `Registry:TryGet(nameOrPath)` — returns the registered module or `nil` if not registered.
   - `Registry:IsRegistered(nameOrPath) -> boolean`
   - `Registry:GetMaid(self) -> Maid` — per-module cleanup container (`maid:Track(connection | instance | thread | fn)`).
   - `RegistryUtil:GetService(name)` / `RegistryUtil:TryGetService(name)` (server) and `RegistryUtil:GetController(name)` / `RegistryUtil:TryGetController(name)` (client).
 
-### 2. Player Data (`Frostwork Storage > PlayerState` & `PlayerReady`)
+### 2. Player Data (`Frostwork Storage > PlayerData`, `PlayerDataConfig` & `PlayerReady` over `Scribe v2.7.0`)
 
-- **Server (`require(FrostworkStorage.PlayerState.PlayerStateServer)`):**
-  - `PlayerState.Get(player, key)` / `PlayerState.Set(player, key, value)`
-  - `PlayerState.GetPath(player, "a.b")` / `PlayerState.SetPath(player, "a.b", value)`
-  - `PlayerState.SetInDict(player, path, key, value)` / `PlayerState.RemoveFromDict(player, path, key)`
-  - `PlayerState.AddToArray(player, path, item)` / `PlayerState.UpdateArrayItem(player, path, index, item)`
-  - `PlayerState.IsPlayerDataReady(player) -> boolean`
-  - `PlayerState.OnChanged(player, path, callback)`
-  - `PlayerState.SetMigrator(fn(data, player) -> (ok, reason?))` — runs on a deep copy before `Reconcile` (FGF 1.12+).
-- **Client (`require(FrostworkStorage.PlayerState.PlayerStateClient)`):**
-  - `PlayerStateClient.Get(key)` / `PlayerStateClient.GetPath("a.b")` / `PlayerStateClient.OnChanged(path, callback)` / `PlayerStateClient.IsReady()`
+- **Configuration (`GameStorage > Data > PlayerDataConfig` or stock `Frostwork Storage > PlayerDataConfig`):**
+  - Exports `return function(Scribe) return { StoreName = "...", StudioStoreName = "..._Studio", StudioSaves = true, ProfileKeyPrefix = "PlayerData_", Template = { ... }, OnPlayerInit = ... } end`.
+  - Normal roots save to DataStore and replicate to the owning client; `Scribe.ServerOnly({ ... })` saves and never replicates; `Scribe.Session({ ... })` replicates to the owner and never saves.
+  - Automatically runs in `"Mock"` mode during automated test runs (`ServerScriptService.__MCP_TestRunner`), `"StudioStoreName"` in Studio playtests (`StudioSaves = true`), and `"Live"` on production servers.
+- **Server (`require(FrostworkStorage.PlayerData)`):**
+  - `PlayerData.Server` — Scribe `ServerData` (`Get(player)`, `WaitForData(player, timeout?)`, `GetState(player)`, `Batch(player, fn)`, `Transaction(player, fn)`, `Flush(player, opts?)`, `GetOffline(userId)`, `UpdateOffline(userId, fn)`, `Erase(userId)`).
+  - `PlayerData.IsReady(player) -> boolean` / `PlayerData.TryGet(player) -> tree?`
+  - `PlayerData.Resolve(tree, path)` / `PlayerData.GetPath(player, path)` / `PlayerData.ClonePath(player, path)` / `PlayerData.SetPath(player, path, value)`
+  - `PlayerData.OnPlayerReady(cb(player, tree)) -> Connection`
+  - `PlayerData.OnPlayerLeaving(cb(player, tree, reason)) -> Connection` — runs synchronously before the final ProfileStore save while `tree` is still `"Ready"` and writable.
+- **Client (`PlayerData.Client`):**
+  - `PlayerData.Client.IsReady()` / `PlayerData.Client.WaitForData(timeout?)` / `PlayerData.ClientReady(cb(clientData)) -> Connection`
+  - Typed Scribe reactive mirror (`PlayerData.Client.Cash.Get()`, `PlayerData.Client.Cash.Observe(fn)`, `PlayerData.Client.Settings.Changed(fn)`).
 - **Readiness helper (`require(FrostworkStorage.PlayerReady)`):**
-  - Server: `PlayerReady.When(player, callback(data)) -> Connection`, `PlayerReady.ForEach(callback(player, data)) -> Connection`, `PlayerReady.IsReady(player) -> boolean`, `PlayerReady.Wait(player) -> data?` (new in `1.17.1`).
-  - Client: `PlayerReady.When(callback(data)) -> Connection`, `PlayerReady.IsReady() -> boolean`, `PlayerReady.Wait() -> data` (new in `1.17.1`).
-- **Data roots (`DefaultData`):**
-  - Normal keys save to DataStore and replicate to the owning client.
-  - `Server` (`ServerOnlyRoots`) saves to DataStore and **never** replicates to clients.
-  - `session` (`RuntimeNonPersistentRoots`) replicates to the owning client and **never** saves.
+  - Server: `PlayerReady.When(player, callback(tree)) -> Connection`, `PlayerReady.ForEach(callback(player, tree)) -> Connection`, `PlayerReady.IsReady(player) -> boolean`, `PlayerReady.Wait(player, timeout?) -> tree?`.
+  - Client: `PlayerReady.When(callback(clientData)) -> Connection`, `PlayerReady.IsReady() -> boolean`, `PlayerReady.Wait(timeout?) -> clientData?`.
 
 ### 3. Networking (`Frostwork Storage > NetworkBridge` over `QuickNet`)
 
-Declare every remote event in `Frostwork Storage > NetworkBridge`:
+Declare custom remote events in `Frostwork Storage > NetworkBridge`:
 
 ```luau
 MyEvent = QuickNet:register("MyEvent", QuickNetData.String, QuickNetData.NumberU16):SetRateLimit(10, 1),
@@ -82,9 +81,8 @@ MyQuery = QuickNet:register("MyQuery", QuickNetData.String):Response(QuickNetDat
 | Service | Priority | Responsibility |
 |---|---|---|
 | `ChronoService` | `1000` | Starts Chrono CFrame replication & interpolation (`Track`, `Untrack`, `Teleport`, `SetPaused`, `GetStats`). |
-| `PlayerDataService` | `200` | Boots `PlayerStateServer`, profile lifecycle signals (`ProfileLoaded`, `BeforeSave`, `BeforeRelease`). |
-| `AnalyticsService` | `190` | Budget-metered funnel, onboarding, economy, and progression telemetry with client `SanityChecks`. |
-| `SettingsService` | `150` | Server-authoritative player settings stored under `Settings` in `PlayerState`. |
+| `AnalyticsService` | `190` | Budget-metered funnel, onboarding, economy, and progression telemetry with client `SanityChecks` (`PlayerDataEquals`, `PlayerDataTruthy`). |
+| `SettingsService` | `150` | Server-authoritative player settings stored under `Settings` in `PlayerData` (Scribe). |
 | `LeaderboardService` | `120` | OrderedDataStore global leaderboards (`LB_{ActiveSeason}_{board}`, `SubmitScore`, `IncrementScore`, `GetTop`, `GetRank`). |
 | `LiveConfigService` | `110` | Live configuration sync. |
 | `InputService` | `100` | Server input action mapping. |
@@ -95,35 +93,32 @@ MyQuery = QuickNet:register("MyQuery", QuickNetData.String):Response(QuickNetDat
 | `AIEngineService` | `50` | Parallel worker-Actor NPC navigation, spawning, and optional combat (`AIEngineConfig.Enabled`). |
 | `SimulationService` | `0` | Initializes shared `Simulations` modules via `RegistryUtil:InitializeSimulations`. |
 
+### 5. Declarative UI (`Packages > React`, `Packages > ReactRoblox`, & `FrostworkGui.MountReact`)
+
+- **`Packages.React` & `Packages.ReactRoblox`:** Clean entry points into `Packages.ReactLua` (`@jsdotlua/react` and `@jsdotlua/react-roblox` 17.x), re-exporting key Luau types (`Binding<T>`, `BindingUpdater<T>`, `ReactElement`, `ReactNode`, `FC<P>`, `Ref<T>`, `RootType`).
+- **`FrostworkGui.MountReact(target: Instance | LayerName, element: any, opts: { concurrent: boolean? }?)`:** Resolves a named `FrostworkGui` layer (`"Prompt"`, `"Confetti"`, `"Particles"`, `"Notifications"`, `"Iris"`) or arbitrary `Instance`, mounts `element` via `ReactRoblox.createLegacyRoot` by default (synchronous commit) or `ReactRoblox.createRoot` when `opts.concurrent == true`, and returns `{ Root = root, Render = function(nextEl) ... end, Unmount = function() ... end }`.
+
 ---
 
 ## Version Table
 
 | Version | Date | Highlights |
 |---|---|---|
-| **1.17.1** | 2026-11-17 | Chrono `Receiver.OnReceive` buffer bounds hardening (`dataLength < 4` + packet header/payload length guards); `MarketService` Studio-only `TestDevProduct` guard + `:HasReceipt(player, purchaseId)`; `PlayerReady.When` early-leave connection cleanup + `PlayerReady.Wait(player?)`; `Registry:TryGet` & `RegistryUtil:TryGetService` / `:TryGetController`; `DeveloperPermissionsService` Maid tracking. |
+| **2.0.0** | 2026-11-18 | Migrated player persistence & replication to **Scribe v2.7.0** (`Packages > Scribe`, `Frostwork Storage > PlayerData`, `PlayerDataConfig`, `GameStorage > Data > PlayerDataConfig` socket, `PlayerReady`), migrated `SettingsService`, `SettingsController`, `MarketService`, and `AnalyticsService` / `SanityChecks`, and retired the legacy data layer. |
+| **1.18.0** | 2026-11-18 | Installed React-Lua 17 (`Packages > ReactLua`, `Packages > React`, `Packages > ReactRoblox`), retired legacy `Roact` and `RoactCompat`, added `FrostworkGui.MountReact(target, element, opts?)`, and migrated all built-in UI components and controllers to functional React-Lua 17 + hooks + `React.createBinding`. |
+| **1.17.1** | 2026-11-17 | Chrono `Receiver.OnReceive` buffer bounds hardening; `MarketService` Studio-only `TestDevProduct` guard + `:HasReceipt`; `PlayerReady.When` early-leave cleanup + `PlayerReady.Wait`; `Registry:TryGet` & `RegistryUtil:TryGetService` / `:TryGetController`; `DeveloperPermissionsService` Maid tracking. |
 | **1.17.0** | 2026-10-29 | `LeaderboardService` migrated from Firebase HTTP to Roblox `OrderedDataStore` (`LB_{ActiveSeason}_{board}`) with `Scale` support and budget-aware batched `UpdateAsync` / `GetSortedAsync`. |
 | **1.16.8** | 2026-10-28 | Updated `Packages > TopbarPlus` from v3.4.0 to v3.5.0. |
 | **1.16.7** | 2026-10-19 | Chrono `ClientHeartbeat` and `ClockUnwrap` clock sanity clamping (`isSane`, `clampStep`, `stateIsSane`). |
-| **1.16.6** | 2026-10-18 | `ModelTools` per-UserId activation rate limiting & `ActivationAuthorizer`; `GetOfflineDataRemote` strips server/runtime roots and caps cross-server reads. |
-| **1.16.5** | 2026-10-17 | `ModelToolsActivationRequest` `ModelTools_HasState` check & bounded PrimaryPart wait; `GetOfflineData` authorization gate. |
 | **1.16.4** | 2026-10-15 | `MarketService` + `MarketCatalog` hardening (catalog-only pass queries, in-flight receipt lock, protected receipt recording, deterministic pruning). |
-| **1.16.3** | 2026-10-13 | Environment-aware `LeaderboardService` `ActiveSeason` (`S1`, `S1_Studio`, `S1_Test`). |
-| **1.16.2** | 2026-10-13 | `FRAMEWORK_GUIDE` gotchas on service naming collisions and shadow-path leaderboard stats. |
-| **1.16.1** | 2026-10-13 | `PlayerStateServer` writes `profile.Data` before firing Replica `OnChanged` callbacks so listeners always read the new value. |
 | **1.16.0** | 2026-10-13 | `AIEngine` 4.1.0 (`CombatEnabled` optional toggle, clean `NavRegions` defaults). |
 | **1.15.0** | 2026-10-13 | Built-in `AIEngine` 4.0 (parallel worker Actors, navmesh baker, client render worker pool, local agents). |
-| **1.14.1** | 2026-10-13 | Removed experimental FPX package after server-authority rollback measurements. |
-| **1.14.0** | 2026-10-13 | Experimental `FPX` first-person trial + server-authority rollback diagnostics. |
 | **1.13.0** | 2026-10-13 | Added `Packages > FriendslistAppearance` for dressing R15/R6 rigs as player friends with scale and `HipHeight` preservation. |
-| **1.12.0** | 2026-10-12 | Split Studio DataStore (`_Studio`) and automated test mock store (`__MCP_TestRunner`); added `PlayerState.SetMigrator`; armed reopened lost-session profiles; added `ToolEquipService:SetLock`. |
 | **1.11.0** | 2026-10-11 | Added `Packages > Chrono` (`ChronoService`, `ChronoController`) with server drift guard and `QuickNet` client lag simulator. |
-| **1.10.0** | 2026-10-10 | Rebuilt `ToolEquipService` / `ToolEquipController` state sync; added `PlayerReady`; `AutoCloneTables = true` default; `Maid` disposes `Instance`s; `RegistryUtil` works in `Init`. |
-| **1.9.0** | 2026-09-28 | Removed `TaskDispatcher`; restored `Iris` F3 debug suite. |
+| **1.10.0** | 2026-10-10 | Rebuilt `ToolEquipService` / `ToolEquipController` state sync; added `PlayerReady`; `Maid` disposes `Instance`s; `RegistryUtil` works in `Init`. |
 | **1.8.0** | 2026-09-25 | Added automatic `:OnPlayerAdded` and `:OnCharacterAdded` lifecycle hooks to `Registry`. |
 | **1.6.0** | 2026-09-24 | Upgraded `QuickNet` to v0.3.5; added `UIEffects` and `UIEffectController`. |
 | **1.5.0** | 2026-09-20 | Added `AnalyticsService`, `SanityChecks`, and `AnalyticsController`. |
-| **1.4.0** | 2026-09-15 | Integrated `PlayerState` (ProfileStore + Replica) as canonical data layer. |
 | **1.3.0** | 2026-09-10 | Added `NotificationController`, `NotificationStyles`, `NotificationPresets`, `ToastParticleFX`, and `DebugController` (`IrisDebugSuite`). |
 | **1.2.0** | 2026-09-05 | Added `LeaderboardService`. |
 | **1.1.0** | 2026-09-02 | Added `SettingsController` (TopbarPlus dropdown) and `Preset` setting type. |

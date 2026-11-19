@@ -1,13 +1,33 @@
 --!strict
 --[[
 	Single ScreenGui for all Frostwork client UI. Each feature mounts under its own full-screen Frame layer.
+	Provides FrostworkGui.MountReact for mounting React-Lua trees into named layers or arbitrary Instances.
 ]]
 
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Packages = ReplicatedStorage:WaitForChild("Frostwork Storage"):WaitForChild("Packages")
+local ReactRoblox = require(Packages:WaitForChild("ReactRoblox"))
 
 local GUI_NAME = "FrostworkGui"
 
 export type LayerName = "Prompt" | "Confetti" | "Particles" | "Notifications" | "Iris"
+
+export type RootType = {
+	render: (self: RootType, children: any) -> (),
+	unmount: (self: RootType) -> (),
+}
+
+export type MountReactOptions = {
+	concurrent: boolean?,
+}
+
+export type ReactMountHandle = {
+	Root: RootType,
+	Render: (nextEl: any) -> (),
+	Unmount: () -> (),
+}
 
 local LAYER_Z_INDEX: { [LayerName]: number } = {
 	Prompt = 10,
@@ -42,7 +62,8 @@ function FrostworkGui.Ensure(): ScreenGui
 		return existing
 	end
 
-	local playerGui = Players.LocalPlayer:FindFirstChild("PlayerGui")
+	local localPlayer = Players.LocalPlayer
+	local playerGui = if localPlayer then localPlayer:FindFirstChild("PlayerGui") else nil
 	if not playerGui then
 		error("[FrostworkGui]: PlayerGui is not available")
 	end
@@ -89,6 +110,44 @@ function FrostworkGui.GetLayer(layerName: LayerName): Frame
 	local layer = FrostworkGui._layers[layerName]
 	assert(layer, `[FrostworkGui]: Missing layer "{layerName}"`)
 	return layer
+end
+
+function FrostworkGui.MountReact(
+	target: Instance | string,
+	element: any,
+	opts: MountReactOptions?
+): ReactMountHandle
+	local container: Instance
+	if typeof(target) == "string" then
+		container = FrostworkGui.GetLayer(target :: LayerName)
+	elseif typeof(target) == "Instance" then
+		container = target
+	else
+		error("[FrostworkGui.MountReact]: target must be a layer name or Instance")
+	end
+
+	local useConcurrent = if opts ~= nil and opts.concurrent == true then true else false
+	local root = if useConcurrent
+		then ReactRoblox.createRoot(container)
+		else ReactRoblox.createLegacyRoot(container)
+
+	local unmounted = false
+	root:render(element)
+
+	return {
+		Root = root,
+		Render = function(nextEl: any)
+			if not unmounted then
+				root:render(nextEl)
+			end
+		end,
+		Unmount = function()
+			if not unmounted then
+				unmounted = true
+				root:unmount()
+			end
+		end,
+	}
 end
 
 return FrostworkGui

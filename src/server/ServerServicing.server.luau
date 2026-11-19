@@ -14,8 +14,7 @@ local FrostworkStorage = ReplicatedStorage:WaitForChild("Frostwork Storage")
 local Packages = FrostworkStorage:WaitForChild("Packages")
 local Registry = require(Packages:WaitForChild("Registry"))
 
-
---[[ // Discovery (FGF 1.10)
+--[[ // Discovery (FGF 1.10+)
 	* A ModuleScript anywhere under ServerScriptService registers when its name ends in "Service", OR when it has
 	  the attribute FW_Register = true. FW_Register = false keeps a "...Service" module out (an imported helper).
 	* Two modules with the same name: the first registers, the second is reported (they used to make lookups
@@ -24,6 +23,14 @@ local Registry = require(Packages:WaitForChild("Registry"))
 	* A name containing "." still registers but warns: dot-path tools cannot address it. ]]
 local function report(message: string)
 	task.spawn(error, message, 0)
+end
+
+-- // Boot PlayerData (Scribe) immediately before service discovery & lifecycle
+local pdOk, PlayerData = pcall(function()
+	return require(FrostworkStorage:WaitForChild("PlayerData"))
+end)
+if not pdOk then
+	report("[ServerServicing] Failed to initialize PlayerData (Scribe): " .. tostring(PlayerData))
 end
 
 local function shouldRegister(module: ModuleScript): boolean
@@ -96,15 +103,9 @@ local ModelTools = require(Packages:WaitForChild("ModelTools"))
 
 local FGF = require(FrostworkServer:WaitForChild("FGFVersion"))
 
--- // A live server must not run on the mock data store (FGF 1.10)
-local cfgOk, PlayerStateConfig = pcall(function()
-	return require(FrostworkStorage:WaitForChild("PlayerState"):WaitForChild("PlayerStateConfig")) :: any
-end)
-if cfgOk and not RunService:IsStudio() then
-	local dataStore = PlayerStateConfig.Server and PlayerStateConfig.Server.DataStore
-	if dataStore and dataStore.Scope == "Testing" then
-		report('[ServerServicing] PlayerStateConfig.Server.DataStore.Scope is "Testing" on a LIVE server: player data is an in-memory mock and NOTHING is saved. Set a real scope before release.')
-	end
+-- // A live server must not run on a non-Live data store mode
+if pdOk and not RunService:IsStudio() and PlayerData.IsMock() then
+	report(('[ServerServicing] PlayerData.Mode is "%s" on a LIVE server: player data is not saving to the live DataStore. Set Mode = "Live" before release.'):format(tostring(PlayerData.Mode)))
 end
 
 --[[ // Startup tags (FGF 1.10: namespaced)

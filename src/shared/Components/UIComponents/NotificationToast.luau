@@ -12,12 +12,12 @@ local TextService = game:GetService("TextService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
-local Packages = ReplicatedStorage:WaitForChild("Frostwork Storage"):WaitForChild("Packages")
-local RoactFolder = Packages:WaitForChild("Roact")
-local Roact = require(RoactFolder)
+local FrostworkStorage = ReplicatedStorage:WaitForChild("Frostwork Storage")
+local Packages = FrostworkStorage:WaitForChild("Packages")
+local React = require(Packages:WaitForChild("React"))
 
-local NotificationStyles = require(ReplicatedStorage:WaitForChild("Frostwork Storage"):WaitForChild("NotificationStyles"))
-local ToastParticleFX = require(ReplicatedStorage:WaitForChild("Frostwork Storage"):WaitForChild("ToastParticleFX"))
+local NotificationStyles = require(FrostworkStorage:WaitForChild("NotificationStyles"))
+local ToastParticleFX = require(FrostworkStorage:WaitForChild("ToastParticleFX"))
 
 local ENTER_TWEEN = TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 local EXIT_TWEEN = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
@@ -49,31 +49,30 @@ export type Props = {
 	onExitComplete: (id: string) -> (),
 }
 
-local NotificationToast = Roact.Component:extend("NotificationToast")
+type StyleDef = {
+	BackgroundColor3: Color3,
+	AccentColor: Color3,
+	HeaderColor: Color3,
+	TextColor: Color3,
+	StrokeColor: Color3,
+	Gradient: ColorSequence,
+	ParticleEffect: string?,
+}
 
-function NotificationToast:init()
-	self._opacityBinding, self._setOpacity = Roact.createBinding(0)
-	self._opacityDriver = Instance.new("NumberValue")
-	self._enterTween = nil :: Tween?
-	self._exitTween = nil :: Tween?
-	self._viewportConn = nil :: RBXScriptConnection?
-	self._particleEmitterId = nil :: string?
-end
-
-function NotificationToast:_getStyle()
-	local styleName = self.props.style or "default"
+local function resolveStyle(styleProp: string?): StyleDef
+	local styleName = styleProp or "default"
 	local style = NotificationStyles.Get(styleName)
 	if not style then
 		style = NotificationStyles.Get("default") :: any
 	end
-	return style
+	return style :: StyleDef
 end
 
-function NotificationToast:_textHeight(viewportX: number): number
+local function computeTextHeight(message: string, viewportX: number): number
 	local widthPx = math.clamp(viewportX * 0.35, MIN_WIDTH, MAX_WIDTH)
 	local textW = widthPx - (PAD_X * 2) - ACCENT_W
 	local bounds = TextService:GetTextSize(
-		self.props.message,
+		message,
 		TEXT_SIZE,
 		FONT,
 		Vector2.new(math.max(textW, 50), math.huge)
@@ -81,137 +80,187 @@ function NotificationToast:_textHeight(viewportX: number): number
 	return bounds.Y
 end
 
-function NotificationToast:_totalHeight(viewportX: number): number
-	local textH = self:_textHeight(viewportX)
+local function computeTotalHeight(message: string, viewportX: number): number
+	local textH = computeTextHeight(message, viewportX)
 	local contentH = HEADER_H + GAP + DIVIDER_H + GAP + textH
 	return PAD_Y + contentH + PAD_Y
 end
 
-function NotificationToast:_cancelTweens()
-	if self._enterTween then self._enterTween:Cancel() end
-	if self._exitTween then self._exitTween:Cancel() end
-	self._enterTween = nil
-	self._exitTween = nil
-end
-
-function NotificationToast:_playEnter()
-	self:_cancelTweens()
-	self._opacityDriver.Value = 0
-	self._enterTween = TweenService:Create(self._opacityDriver, ENTER_TWEEN, { Value = 1 })
-	self._enterTween:Play()
-end
-
-function NotificationToast:_playExit()
-	self:_cancelTweens()
-	self._exitTween = TweenService:Create(self._opacityDriver, EXIT_TWEEN, { Value = 0 })
-	self._exitTween.Completed:Once(function(playbackState: Enum.PlaybackState)
-		if playbackState == Enum.PlaybackState.Completed then
-			self.props.onExitComplete(self.props.id)
-		end
-	end)
-	self._exitTween:Play()
-end
-
-function NotificationToast:_spawnParticles(frame: GuiObject)
-	local style = self:_getStyle()
-	if not style.ParticleEffect then
-		return
-	end
-	if not ToastParticleFX.IsReady() then
-		return
-	end
-	local id = ToastParticleFX.Play(style.ParticleEffect, frame)
-	if id then
-		self._particleEmitterId = id
+local function destroyTweenRef(tweenRef: { current: Tween? })
+	local tw = tweenRef.current
+	if tw then
+		tweenRef.current = nil
+		tw:Cancel()
+		tw:Destroy()
 	end
 end
 
-function NotificationToast:_cleanupParticles()
-	if self._particleEmitterId then
-		ToastParticleFX.Stop(self._particleEmitterId)
-		self._particleEmitterId = nil
-	end
-end
+local function NotificationToast(props: Props)
+	local frameRef = React.useRef(nil :: Frame?)
+	local driverRef = React.useRef(nil :: NumberValue?)
+	local enterTweenRef = React.useRef(nil :: Tween?)
+	local exitTweenRef = React.useRef(nil :: Tween?)
+	local particleIdRef = React.useRef(nil :: string?)
+	local unmountedRef = React.useRef(false)
 
-function NotificationToast:didMount()
-	self:_playEnter()
-	self._opacityDriver.Changed:Connect(function(v: number)
-		self._setOpacity(v)
+	local onExitCompleteRef = React.useRef(props.onExitComplete)
+	onExitCompleteRef.current = props.onExitComplete
+
+	local stylePropRef = React.useRef(props.style)
+	stylePropRef.current = props.style
+
+	local opacityPair = React.useMemo(function()
+		local binding, setBinding = React.createBinding(0)
+		return {
+			binding = binding,
+			set = setBinding,
+		}
+	end, {})
+
+	local viewportX: number, setViewportX = React.useState(function()
+		local cam = Workspace.CurrentCamera
+		return if cam then cam.ViewportSize.X else 1920
 	end)
 
-	local cam = Workspace.CurrentCamera
-	if cam then
-		self._viewportConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(function()
-			self:setState({})
+	-- Mount & unmount lifecycle
+	React.useLayoutEffect(function(): (() -> ())?
+		unmountedRef.current = false
+
+		local driver = Instance.new("NumberValue")
+		driver.Value = 0
+		driverRef.current = driver
+
+		local driverConn = driver.Changed:Connect(function(v: number)
+			opacityPair.set(v)
 		end)
-	end
 
-	-- Spawn particles after frame is rendered
-	task.delay(0.05, function()
-		local frame = self._frameRef and self._frameRef:getValue()
-		if frame then
-			self:_spawnParticles(frame)
+		local enterTw = TweenService:Create(driver, ENTER_TWEEN, { Value = 1 })
+		enterTweenRef.current = enterTw
+		enterTw.Completed:Once(function()
+			if enterTweenRef.current == enterTw then
+				enterTweenRef.current = nil
+			end
+			enterTw:Destroy()
+		end)
+		enterTw:Play()
+
+		local viewportConn: RBXScriptConnection? = nil
+		local cam = Workspace.CurrentCamera
+		if cam then
+			viewportConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+				setViewportX(cam.ViewportSize.X)
+			end)
 		end
-	end)
-end
 
-function NotificationToast:didUpdate(prevProps: Props)
-	if not prevProps.isExiting and self.props.isExiting then
-		self:_playExit()
-	end
-end
+		local particleThread = task.delay(0.05, function()
+			if unmountedRef.current then
+				return
+			end
+			local frame = frameRef.current
+			if not frame then
+				return
+			end
+			local currentStyle = resolveStyle(stylePropRef.current)
+			if currentStyle.ParticleEffect and ToastParticleFX.IsReady() then
+				local emitterId = ToastParticleFX.Play(currentStyle.ParticleEffect, frame)
+				if emitterId then
+					particleIdRef.current = emitterId
+				end
+			end
+		end)
 
-function NotificationToast:willUnmount()
-	self:_cancelTweens()
-	if self._viewportConn then
-		self._viewportConn:Disconnect()
-		self._viewportConn = nil
-	end
-	self:_cleanupParticles()
-end
+		return function()
+			unmountedRef.current = true
+			pcall(task.cancel, particleThread)
+			destroyTweenRef(enterTweenRef)
+			destroyTweenRef(exitTweenRef)
+			driverConn:Disconnect()
+			if viewportConn then
+				viewportConn:Disconnect()
+				viewportConn = nil
+			end
+			local emitterId = particleIdRef.current
+			if emitterId then
+				ToastParticleFX.Stop(emitterId)
+				particleIdRef.current = nil
+			end
+			driverRef.current = nil
+			driver:Destroy()
+		end
+	end, {})
 
-function NotificationToast:render()
-	local notifyType = self.props.type
-	local headerText = TYPE_HEADERS[notifyType] or "Notification"
-	local opacity = self._opacityBinding
-	local style = self:_getStyle()
+	-- Exit transition when props.isExiting turns true
+	React.useLayoutEffect(function(): (() -> ())?
+		if not props.isExiting then
+			return nil
+		end
 
-	local viewportX = Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize.X or 1920
-	local height = self:_totalHeight(viewportX)
+		destroyTweenRef(enterTweenRef)
+		destroyTweenRef(exitTweenRef)
+
+		local driver = driverRef.current
+		if not driver then
+			return nil
+		end
+
+		local exitTw = TweenService:Create(driver, EXIT_TWEEN, { Value = 0 })
+		exitTweenRef.current = exitTw
+		local toastId = props.id
+		exitTw.Completed:Once(function(playbackState: Enum.PlaybackState)
+			if exitTweenRef.current == exitTw then
+				exitTweenRef.current = nil
+			end
+			exitTw:Destroy()
+			if not unmountedRef.current and playbackState == Enum.PlaybackState.Completed then
+				onExitCompleteRef.current(toastId)
+			end
+		end)
+		exitTw:Play()
+
+		return nil
+	end, { props.isExiting, props.id } :: { any })
+
+	local headerText = TYPE_HEADERS[props.type] or "Notification"
+	local opacity = opacityPair.binding
+	local style = resolveStyle(props.style)
+
+	local textH = computeTextHeight(props.message, viewportX)
+	local height = computeTotalHeight(props.message, viewportX)
 
 	local headerY = PAD_Y
 	local dividerY = headerY + HEADER_H + GAP
 	local messageY = dividerY + DIVIDER_H + GAP
-	local textH = self:_textHeight(viewportX)
 
-	self._frameRef = self._frameRef or Roact.createRef()
-
-	return Roact.createElement("Frame", {
-		Name = "Toast_" .. self.props.id,
+	return React.createElement("Frame", {
+		Name = "Toast_" .. props.id,
 		Size = UDim2.new(0.35, 0, 0, height),
 		BackgroundTransparency = opacity:map(function(v: number)
 			return 1 - v * 0.92
 		end),
 		BackgroundColor3 = style.BackgroundColor3,
 		BorderSizePixel = 0,
-		LayoutOrder = -(tonumber(self.props.id) or 0),
-		[Roact.Ref] = self._frameRef,
+		LayoutOrder = -(tonumber(props.id) or 0),
+		ref = frameRef,
 	}, {
-		UICorner = Roact.createElement("UICorner", {
+		UICorner = React.createElement("UICorner", {
+			Name = "UICorner",
 			CornerRadius = UDim.new(0, 10),
 		}),
-		Gradient = Roact.createElement("UIGradient", {
+		Gradient = React.createElement("UIGradient", {
+			Name = "Gradient",
 			Color = style.Gradient,
 			Rotation = 90,
 		}),
-		Stroke = Roact.createElement("UIStroke", {
+		Stroke = React.createElement("UIStroke", {
+			Name = "Stroke",
 			Color = style.StrokeColor,
 			Thickness = 1,
 			Transparency = opacity:map(function(v: number)
 				return 1 - v * 0.7
 			end),
 		}),
-		AccentBar = Roact.createElement("Frame", {
+		AccentBar = React.createElement("Frame", {
+			Name = "AccentBar",
 			Size = UDim2.new(0, ACCENT_W, 1, 0),
 			Position = UDim2.new(0, 0, 0, 0),
 			BackgroundColor3 = style.AccentColor,
@@ -220,11 +269,13 @@ function NotificationToast:render()
 			end),
 			BorderSizePixel = 0,
 		}, {
-			UICorner = Roact.createElement("UICorner", {
+			UICorner = React.createElement("UICorner", {
+				Name = "UICorner",
 				CornerRadius = UDim.new(0, 10),
 			}),
 		}),
-		Header = Roact.createElement("TextLabel", {
+		Header = React.createElement("TextLabel", {
+			Name = "Header",
 			Position = UDim2.new(0, PAD_X + ACCENT_W, 0, headerY),
 			Size = UDim2.new(1, -(PAD_X * 2 + ACCENT_W), 0, HEADER_H),
 			BackgroundTransparency = 1,
@@ -238,7 +289,8 @@ function NotificationToast:render()
 			TextXAlignment = Enum.TextXAlignment.Left,
 			TextYAlignment = Enum.TextYAlignment.Center,
 		}),
-		Divider = Roact.createElement("Frame", {
+		Divider = React.createElement("Frame", {
+			Name = "Divider",
 			Position = UDim2.new(0, PAD_X + ACCENT_W, 0, dividerY),
 			Size = UDim2.new(1, -(PAD_X * 2 + ACCENT_W), 0, DIVIDER_H),
 			BackgroundColor3 = style.StrokeColor,
@@ -247,11 +299,12 @@ function NotificationToast:render()
 			end),
 			BorderSizePixel = 0,
 		}),
-		Message = Roact.createElement("TextLabel", {
+		Message = React.createElement("TextLabel", {
+			Name = "Message",
 			Position = UDim2.new(0, PAD_X + ACCENT_W, 0, messageY),
 			Size = UDim2.new(1, -(PAD_X * 2 + ACCENT_W), 0, textH),
 			BackgroundTransparency = 1,
-			Text = self.props.message,
+			Text = props.message,
 			TextColor3 = style.TextColor,
 			TextTransparency = opacity:map(function(v: number)
 				return 1 - v

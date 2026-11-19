@@ -11,8 +11,7 @@ local FrostworkStorage = ReplicatedStorage:WaitForChild("Frostwork Storage")
 local Packages = FrostworkStorage:WaitForChild("Packages")
 local TopbarPlus = require(Packages:WaitForChild("TopbarPlus"))
 local NetworkBridge = require(FrostworkStorage:WaitForChild("NetworkBridge"))
-
-local PlayerState = require(FrostworkStorage:WaitForChild("PlayerState"):WaitForChild("PlayerStateClient"))
+local PlayerData = require(FrostworkStorage:WaitForChild("PlayerData"))
 
 local COLOR_ON = Color3.fromRGB(0, 255, 100)
 local COLOR_OFF = Color3.fromRGB(255, 60, 60)
@@ -32,7 +31,7 @@ function SettingsController:Init(registry: any)
 	self._registry = registry
 end
 
-function SettingsController:_computeNextValue(key: string, current: any, definition: any): any
+function SettingsController:_computeNextValue(_key: string, current: any, definition: any): any
 	if definition.Type == "Boolean" then
 		return not current
 	elseif definition.Type == "Preset" then
@@ -44,7 +43,8 @@ function SettingsController:_computeNextValue(key: string, current: any, definit
 		local nextIdx = idx % #presets + 1
 		return presets[nextIdx]
 	elseif definition.Type == "Integer" then
-		local nextVal = current + 1
+		local base = if type(current) == "number" then current else (definition.Default or definition.Min or 0)
+		local nextVal = base + 1
 		if definition.Max ~= nil and nextVal > definition.Max then
 			nextVal = definition.Min or 0
 		end
@@ -105,7 +105,10 @@ function SettingsController:_buildDropdown()
 	end
 
 	for key, definition in pairs(self._definitions) do
-		local value = self._settings[key]
+		if self._settings[key] == nil and definition.Default ~= nil then
+			self._settings[key] = definition.Default
+		end
+
 		local icon = TopbarPlus.new()
 		icon:setName("Setting_" .. key)
 		icon:oneClick()
@@ -169,7 +172,8 @@ function SettingsController:Start()
 		end
 		self._initialized = false
 	end)
-	-- Request definitions from server (values come via PlayerState replication)
+
+	-- Request definitions from server (values come via PlayerData / Scribe replication)
 	NetworkBridge.SettingsRequest:FireServer()
 
 	-- Listen for definitions from server
@@ -186,42 +190,37 @@ function SettingsController:Start()
 			self._definitions = payload.definitions
 		end
 
+		if PlayerData.Client.IsReady() then
+			local latest = PlayerData.Client.Settings.Clone()
+			if typeof(latest) == "table" then
+				self._settings = latest
+			end
+		end
+
 		if not self._initialized then
 			self:_buildDropdown()
 			self._initialized = true
+		else
+			self:_updateAllLabels()
 		end
 	end))
 
-	-- Wait for PlayerState data and apply current settings
-	task.spawn(function()
-		local maxWait = 10
-		local elapsed = 0
-		while not PlayerState.IsReady() and elapsed < maxWait do
-			task.wait(0.1)
-			elapsed += 0.1
+	-- Apply initial snapshot once PlayerData.Client is ready
+	maid:Track(PlayerData.ClientReady(function(clientData: any)
+		local settings = clientData.Settings.Clone()
+		if typeof(settings) == "table" then
+			self:_applySettingsValues(settings)
 		end
+	end))
 
-		if not PlayerState.IsReady() then
-			warn("[SettingsController]: PlayerState data never became ready")
-			return
-		end
-
-		local settings = PlayerState.Get("Settings")
+	-- Listen to live Scribe Settings updates (returns a disconnect function)
+	local disconnectSettings = PlayerData.Client.Settings.Changed(function()
+		local settings = PlayerData.Client.Settings.Clone()
 		if typeof(settings) == "table" then
 			self:_applySettingsValues(settings)
 		end
 	end)
-
-	-- Listen to live PlayerState changes for Settings
-	local conn = PlayerState.OnChanged("Settings", function(newValue, oldValue, info)
-		if typeof(newValue) == "table" then
-			self:_applySettingsValues(newValue)
-		end
-	end)
-
-	if conn then
-		maid:Track(conn)
-	end
+	maid:Track(disconnectSettings)
 end
 
 return SettingsController

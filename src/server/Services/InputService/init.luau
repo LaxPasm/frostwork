@@ -47,8 +47,8 @@ local InputService = {
     Priority = 100, -- Runs before SimulationService / InitializeSimulations builds InputMap first
     _registry = nil :: typeof(Registry)?,
     Ready = false,
-    PlayerMaids = {} :: { [Player]: Maid },
-    PlayerSignals = {} :: { [Player]: PlayerInputSignals },
+    PlayerMaids = setmetatable({}, { __mode = "k" }) :: any,
+    PlayerSignals = setmetatable({}, { __mode = "k" }) :: any,
 }
 
 local InputMapDefinition = require(script:WaitForChild("InputMap"))
@@ -265,11 +265,16 @@ end
      reaches :Start, so without it the only player in a playtest got no
      InputMap at all and every InputAction lookup silently returned nil. ]]
 local function EnsurePlayerInputMap(Player: Player)
-    if InputUtil:GetPlayerInputMap(Player) then
+    if not Player:IsDescendantOf(Players) or InputUtil:GetPlayerInputMap(Player) then
         return
     end
 
-    local NewMap = InputUtil:WaitForTemplateInputMap():Clone()
+    local TemplateMap = InputUtil:WaitForTemplateInputMap()
+    if not Player:IsDescendantOf(Players) or InputUtil:GetPlayerInputMap(Player) then
+        return
+    end
+
+    local NewMap = TemplateMap:Clone()
     NewMap.Parent = Player
 
     if not InputService.PlayerMaids[Player] then
@@ -376,12 +381,8 @@ function InputService:RemoveInput(Player: Player, InputName: string) -- Removes 
 end
 
 function InputService:AddInput(Player: Player, InputName: string) -- Adds an input to a player's input map
-    if not InputService.Ready then
+    if not InputService.Ready or not Player:IsDescendantOf(Players) then
         return
-    end
-
-    if not InputService.PlayerMaids[Player] then
-        InputService.PlayerMaids[Player] = Maid.New()
     end
 
     local ExistingMapped = InputUtil:ResolvePlayerInput(Player, InputName)
@@ -392,6 +393,14 @@ function InputService:AddInput(Player: Player, InputName: string) -- Adds an inp
     local Input = AddInputToPlayerFromTemplate(Player, InputName)
     if not Input then
         return
+    end
+    if not Player:IsDescendantOf(Players) then
+        Input:Destroy()
+        return
+    end
+
+    if not InputService.PlayerMaids[Player] then
+        InputService.PlayerMaids[Player] = Maid.New()
     end
 
     --[[ A closure, not the Instance. Maid.disposeOne handles connections,

@@ -169,8 +169,12 @@ function Effect.Play(state, config: {[string]: any}, onComplete: () -> ())
 		{ BackgroundTransparency = PEAK_TRANSPARENCY }
 	)
 	state.tween = tween
-	tween.Completed:Connect(function(playbackState)
+	tween.Completed:Once(function(playbackState)
+		if state.tween ~= tween then
+			return
+		end
 		state.tween = nil
+		tween:Destroy()
 		if state.speck ~= nil then
 			state.speck:Destroy()
 			state.speck = nil
@@ -195,8 +199,14 @@ function Effect.Stop(state)
 end
 
 function Effect.Unmount(state)
-	state.tween = nil
-	state.speck = nil
+	if state.tween ~= nil then
+		state.tween:Destroy()
+		state.tween = nil
+	end
+	if state.speck ~= nil then
+		state.speck:Destroy()
+		state.speck = nil
+	end
 end
 
 return Effect

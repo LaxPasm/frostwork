@@ -77,6 +77,7 @@ local _told: { [Player]: string } = setmetatable({}, { __mode = "k" }) :: any --
 local _checkQueued: { [Player]: boolean } = setmetatable({}, { __mode = "k" }) :: any
 local _lock: { [Player]: Tool } = setmetatable({}, { __mode = "k" }) :: any -- the only tool a locked player may hold
 local _lockConn: { [Player]: RBXScriptConnection } = setmetatable({}, { __mode = "k" }) :: any
+local _charConns: { [Player]: { RBXScriptConnection } } = setmetatable({}, { __mode = "k" }) :: any
 
 -- Is `a` newer than `b` in a wrapping 16-bit counter?
 local function isNewer(a: number, b: number): boolean
@@ -252,6 +253,13 @@ function ToolEquipService:Start()
 
 	maid:Track(Players.PlayerRemoving:Connect(function(player: Player)
 		releaseLock(player)
+		local conns = _charConns[player]
+		if conns then
+			for _, c in ipairs(conns) do
+				c:Disconnect()
+			end
+			_charConns[player] = nil
+		end
 		_lastSeq[player] = nil
 		_appliedSeq[player] = nil
 		_pending[player] = nil
@@ -262,13 +270,20 @@ end
 
 -- Registry hook: watch each new character for tool changes (connections die with the character).
 function ToolEquipService:OnCharacterAdded(player: Player, character: Model)
+	local prev = _charConns[player]
+	if prev then
+		for _, c in ipairs(prev) do
+			c:Disconnect()
+		end
+	end
 	_told[player] = heldToolName(character)
-	character.ChildAdded:Connect(function(child: Instance)
+	local c1 = character.ChildAdded:Connect(function(child: Instance)
 		if child:IsA("Tool") then queueCheck(player) end
 	end)
-	character.ChildRemoved:Connect(function(child: Instance)
+	local c2 = character.ChildRemoved:Connect(function(child: Instance)
 		if child:IsA("Tool") then queueCheck(player) end
 	end)
+	_charConns[player] = { c1, c2 }
 	if _lock[player] then
 		queueCheck(player) -- a lock set while the body was gone takes hold on the new one
 	end

@@ -3,7 +3,7 @@
 --[[
 	SettingsService
 	Defines, validates, and stores per-player settings.
-	Backs settings into PlayerState (replicated to client automatically via Replica).
+	Backs settings into PlayerData (Scribe, replicated to the owning client automatically).
 --]]
 
 local Players = game:GetService("Players")
@@ -15,7 +15,7 @@ local Packages = FrostworkStorage:WaitForChild("Packages")
 local Registry = require(Packages:WaitForChild("Registry"))
 local Signal = require(Packages:WaitForChild("Signal"))
 
-local PlayerState = require(FrostworkStorage:WaitForChild("PlayerState"):WaitForChild("PlayerStateServer"))
+local PlayerData = require(FrostworkStorage:WaitForChild("PlayerData"))
 local NetworkBridge = require(FrostworkStorage:WaitForChild("NetworkBridge"))
 
 export type SettingType = "Integer" | "Boolean" | "Preset"
@@ -35,7 +35,7 @@ export type PresetValues = { [string]: any }
 
 local SettingsService = {
 	Category = "Services",
-	Priority = 150, -- After PlayerDataService (200), before services that consume settings
+	Priority = 150, -- Before services that consume per-player settings
 	_registry = nil :: typeof(Registry)?,
 }
 
@@ -45,7 +45,7 @@ local _presets: { [string]: PresetValues } = {}
 local _playerSettings: { [Player]: { [string]: any } } = setmetatable({}, { __mode = "k" }) :: any
 local _changeSignals: { [Player]: { [string]: any } } = setmetatable({}, { __mode = "k" }) :: any
 local _anyChangeSignals: { [Player]: any } = setmetatable({}, { __mode = "k" }) :: any
-local _settingConnections: { [Player]: { any } } = setmetatable({}, { __mode = "k" }) :: any
+local _settingDisconnects: { [Player]: () -> () } = setmetatable({}, { __mode = "k" }) :: any
 
 -- // Validation
 
@@ -98,7 +98,12 @@ end
 -- // Internal: reconcile saved settings against defaults and definitions
 
 function SettingsService:_reconcilePlayerSettings(player: Player)
-	local savedSettings = PlayerState.Get(player, "Settings")
+	local tree = PlayerData.TryGet(player)
+	if not tree then
+		return
+	end
+
+	local savedSettings = tree.Settings.Clone()
 	if typeof(savedSettings) ~= "table" then
 		savedSettings = {}
 	end
@@ -115,28 +120,31 @@ function SettingsService:_reconcilePlayerSettings(player: Player)
 		end
 	end
 
-	PlayerState.Set(player, "Settings", reconciled)
-	_playerSettings[player] = reconciled
+	tree.Settings.Set(reconciled)
+	_playerSettings[player] = table.clone(reconciled)
 end
 
--- // Internal: hook into PlayerState changes for a player
+-- // Internal: hook into Scribe Settings changes for a player
 
-function SettingsService:_hookPlayerState(player: Player)
-	if _settingConnections[player] then
+function SettingsService:_hookPlayerData(player: Player)
+	if _settingDisconnects[player] then
 		return
 	end
 
-	local conns: { any } = {}
+	local tree = PlayerData.TryGet(player)
+	if not tree then
+		return
+	end
 
-	-- Re-reads the stored settings and tells the listeners about every key that differs from the mirror.
-	-- PlayerState.SetPath runs the replica callbacks BEFORE it commits the write to profile.Data, so this must NOT run inside
-	-- the callback: a read there returns the OLD value, which left the mirror one change behind and made SetSetting drop
-	-- real changes (found 2026-10-13 by SaF JR while wiring Potato Mode).
 	local function refresh()
-		if player.Parent ~= Players then
+		if player.Parent ~= Players or not PlayerData.IsReady(player) then
 			return
 		end
-		local settings = PlayerState.Get(player, "Settings")
+		local currentTree = PlayerData.TryGet(player)
+		if not currentTree then
+			return
+		end
+		local settings = currentTree.Settings.Clone()
 		if typeof(settings) ~= "table" then
 			return
 		end
@@ -146,45 +154,34 @@ function SettingsService:_hookPlayerState(player: Player)
 			return
 		end
 
-		local changed = false
 		local playerSignals = _changeSignals[player]
+		local anySignal = _anyChangeSignals[player]
 		for key, newSetting in pairs(settings) do
 			local oldSetting = previous[key]
 			if oldSetting ~= newSetting then
-				changed = true
 				local signal = if playerSignals then playerSignals[key] else nil
 				if signal then
 					signal:Fire(newSetting, oldSetting)
 				end
-			end
-		end
-		if changed then
-			local anySignal = _anyChangeSignals[player]
-			if anySignal then
-				anySignal:Fire("Settings", settings, previous)
+				if anySignal then
+					anySignal:Fire(key, newSetting, oldSetting)
+				end
 			end
 		end
 	end
 
-	-- Listen to any change under Settings root
-	local conn = PlayerState.OnChanged(player, "Settings", function()
-		task.defer(refresh)
+	local disconnect = tree.Settings.Changed(function()
+		refresh()
 	end)
 
-	if conn then
-		table.insert(conns, conn)
-	end
-
-	_settingConnections[player] = conns
+	_settingDisconnects[player] = disconnect
 end
 
-function SettingsService:_unhookPlayerState(player: Player)
-	local conns = _settingConnections[player]
-	if conns then
-		for _, conn in ipairs(conns) do
-			pcall(function() conn:Disconnect() end)
-		end
-		_settingConnections[player] = nil
+function SettingsService:_unhookPlayerData(player: Player)
+	local disconnect = _settingDisconnects[player]
+	if disconnect then
+		_settingDisconnects[player] = nil
+		pcall(disconnect)
 	end
 end
 
@@ -223,90 +220,44 @@ function SettingsService:Init(registry: typeof(Registry), _path: string)
 			["false"] = "OFF",
 		},
 	})
-
 end
 
 function SettingsService:Start()
 	local maid = Registry:GetMaid(self)
 
-	local function onPlayerReady(player: Player)
+	maid:Track(PlayerData.OnPlayerReady(function(player: Player)
 		self:_reconcilePlayerSettings(player)
-		self:_hookPlayerState(player)
-	end
-
-	-- Handle players already in-game
-	for _, player in ipairs(Players:GetPlayers()) do
-		if PlayerState.IsPlayerDataReady(player) then
-			task.spawn(onPlayerReady, player)
-		else
-			local loadConn: any = nil
-			local leaveConn: any = nil
-			local function cleanUp()
-				if loadConn then
-					loadConn:Disconnect()
-					loadConn = nil
-				end
-				if leaveConn then
-					leaveConn:Disconnect()
-					leaveConn = nil
-				end
-			end
-			loadConn = PlayerState.ProfileLoaded:Connect(function(loadedPlayer: Player)
-				if loadedPlayer == player then
-					cleanUp()
-					task.spawn(onPlayerReady, player)
-				end
-			end)
-			leaveConn = Players.PlayerRemoving:Connect(function(leavingPlayer: Player)
-				if leavingPlayer == player then
-					cleanUp()
-				end
-			end)
-			maid:Track(loadConn)
-			maid:Track(leaveConn)
-		end
-	end
-
-	maid:Track(Players.PlayerAdded:Connect(function(player)
-		if PlayerState.IsPlayerDataReady(player) then
-			task.spawn(onPlayerReady, player)
-		else
-			local loadConn: any = nil
-			local leaveConn: any = nil
-			local function cleanUp()
-				if loadConn then
-					loadConn:Disconnect()
-					loadConn = nil
-				end
-				if leaveConn then
-					leaveConn:Disconnect()
-					leaveConn = nil
-				end
-			end
-			loadConn = PlayerState.ProfileLoaded:Connect(function(loadedPlayer: Player)
-				if loadedPlayer == player then
-					cleanUp()
-					task.spawn(onPlayerReady, player)
-				end
-			end)
-			leaveConn = Players.PlayerRemoving:Connect(function(leavingPlayer: Player)
-				if leavingPlayer == player then
-					cleanUp()
-				end
-			end)
-			maid:Track(loadConn)
-			maid:Track(leaveConn)
-		end
+		self:_hookPlayerData(player)
 	end))
 
 	maid:Track(Players.PlayerRemoving:Connect(function(player)
-		self:_unhookPlayerState(player)
+		self:_unhookPlayerData(player)
 		_playerSettings[player] = nil
-		_changeSignals[player] = nil
-		_anyChangeSignals[player] = nil
+		local sigs = _changeSignals[player]
+		if sigs then
+			for _, sig in pairs(sigs) do
+				if type(sig) == "table" and type(sig.Destroy) == "function" then
+					sig:Destroy()
+				end
+			end
+			_changeSignals[player] = nil
+		end
+		local anySig = _anyChangeSignals[player]
+		if anySig then
+			if type(anySig) == "table" and type(anySig.Destroy) == "function" then
+				anySig:Destroy()
+			end
+			_anyChangeSignals[player] = nil
+		end
 	end))
 
-	-- Client requests definitions (values are replicated via PlayerState / Replica)
+	maid:Track(function()
+		for player in pairs(_settingDisconnects) do
+			self:_unhookPlayerData(player)
+		end
+	end)
+
+	-- Client requests definitions (values are replicated via PlayerData / Scribe)
 	maid:Track(NetworkBridge.SettingsRequest.OnServerEvent:Connect(function(player: Player)
 		local payload = {
 			definitions = {},
@@ -378,6 +329,15 @@ function SettingsService:GetSetting(player: Player, key: string): any
 	if settings and settings[key] ~= nil then
 		return settings[key]
 	end
+	if PlayerData.IsReady(player) then
+		local tree = PlayerData.TryGet(player)
+		if tree then
+			local stored = tree.Settings.Child(key).Get()
+			if stored ~= nil then
+				return stored
+			end
+		end
+	end
 	local definition = _definitions[key]
 	return definition and definition.Default or nil
 end
@@ -385,6 +345,13 @@ end
 function SettingsService:GetAllSettings(player: Player): { [string]: any }
 	local settings = _playerSettings[player]
 	if not settings then
+		local tree = PlayerData.TryGet(player)
+		if tree then
+			local cloned = tree.Settings.Clone()
+			if typeof(cloned) == "table" then
+				return cloned
+			end
+		end
 		return {}
 	end
 	local copy: { [string]: any } = {}
@@ -412,31 +379,30 @@ function SettingsService:SetSetting(player: Player, key: string, value: any): bo
 		return false
 	end
 
+	local tree = PlayerData.TryGet(player)
 	local settings = _playerSettings[player]
-	if not settings then
+	if not tree or not settings then
 		warn("[SettingsService]: Player settings not ready for " .. player.Name)
 		return false
 	end
 
-	-- Compare against the STORED value, not the local mirror: the mirror used to lag one change behind (see _hookPlayerState),
-	-- and an "already that value" early return on a stale mirror silently dropped real changes.
-	local stored = PlayerState.GetPath(player, "Settings." .. key)
+	local stored = tree.Settings.Child(key).Get()
 	local oldValue = if stored ~= nil then stored else settings[key]
 	if oldValue == validated then
 		return true
 	end
 
-	-- Write through PlayerState so Replica replicates to client
-	local success = PlayerState.SetPath(player, "Settings." .. key, validated)
+	local previousMirrorValue = settings[key]
+	settings[key] = validated
+
+	local success, writeErr = pcall(function()
+		tree.Settings.Child(key).Set(validated)
+	end)
 	if not success then
-		warn("[SettingsService]: Failed to write setting '" .. key .. "' for " .. player.Name)
+		settings[key] = previousMirrorValue
+		warn("[SettingsService]: Failed to write setting '" .. key .. "' for " .. player.Name .. ": " .. tostring(writeErr))
 		return false
 	end
-
-	-- Keep the mirror right straight away (the PlayerState hook refreshes it a step later, once the write is committed) and
-	-- fire the signals here; the hook only fires them for changes made by anyone else.
-	local mirror = _playerSettings[player] or settings
-	mirror[key] = validated
 
 	local playerSignals = _changeSignals[player]
 	if playerSignals and playerSignals[key] then

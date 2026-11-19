@@ -1,16 +1,39 @@
 # Changelog — Frostwork Game Framework (FGF)
 
+## [2.0.0] - 2026-11-18
+
+### Added, Changed & Removed
+- **Scribe v2.7.0 Player Data Architecture (`Packages > Scribe`, `Frostwork Storage > PlayerData`, `PlayerDataConfig`, `PlayerReady`):**
+  - Installed **Scribe v2.7.0** as Frostwork's single typed, session-locked, automatically-replicated player data engine over ProfileStore.
+  - Added stock `Frostwork Storage > PlayerDataConfig` (`FrostworkPlayerData_v1` / `FrostworkPlayerData_v1_Studio`, `ProfileKeyPrefix = "PlayerData_"`) with automatic game-socket override lookup at `ReplicatedStorage.GameStorage.Data.PlayerDataConfig`.
+  - Added `Frostwork Storage > PlayerData` exposing `Scribe`, `Server`, `Client`, frozen marker-stripped `Template`, `Mode`, `StoreName`, `KeyPrefix`, `IsMock()`, `IsReady(player?)`, `TryGet(player)`, `WaitForData(player?, timeout?)`, `Resolve(root, path)`, `GetPath`, `ClonePath`, `SetPath`, `OnPlayerReady`, `OnPlayerLeaving` (synchronous pre-save callbacks while `State == "Ready"`), and `ClientReady`.
+  - Rewrote `Frostwork Storage > PlayerReady` directly on top of `PlayerData`.
+- **Boot & Framework Services Migrated to Scribe:**
+  - `ServerServicing` and `ClientServicing` initialize `PlayerData` immediately at boot, with a live-server error banner if `PlayerData.IsMock()` is active outside Studio.
+  - Migrated `SettingsService`, `SettingsController`, `MarketService`, `AnalyticsService`, and `AnalyticsService > SanityChecks` (`Builtin.PlayerDataEquals`, `Builtin.PlayerDataTruthy`) to `PlayerData` and Scribe accessors.
+  - Deleted the entire legacy data layer, shims, and unused database wrappers.
+
+---
+
+## [1.18.0] - 2026-11-18
+
+### Added & Changed
+- **React-Lua 17 Integration (`Packages > ReactLua`, `Packages > React`, `Packages > ReactRoblox`):** Installed React-Lua 17 (`@jsdotlua/react` and `@jsdotlua/react-roblox`) under `Frostwork Storage > Packages > ReactLua` and added clean top-level entry points `Packages.React` (re-exporting `Binding<T>`, `BindingUpdater<T>`, `ReactElement`, `ReactNode`, `FC<P>`, `Ref<T>`) and `Packages.ReactRoblox` (re-exporting `RootType`). Retired legacy `Roact` and removed `RoactCompat` / `roact-compat`.
+- **`Components > UIComponents > FrostworkGui` (`FrostworkGui.MountReact`):** Added `FrostworkGui.MountReact(target: Instance | string, element: any, opts: { concurrent: boolean? }?) -> { Root, Render, Unmount }`, resolving a named `FrostworkGui` layer or arbitrary `Instance`, mounting synchronously via `ReactRoblox.createLegacyRoot` by default (or `ReactRoblox.createRoot` when `opts.concurrent == true`), and providing idempotent `Render` and `Unmount` controls.
+- **Built-in UI Components & Controllers Migrated to React-Lua 17:** Migrated `PromptBackground`, `PromptHazardBars`, `NotificationToast`, `NotificationStack`, `NotificationStyles`, `PromptController`, and `NotificationController` from legacy `Roact` to functional React-Lua 17 components, hooks (`useState`, `useLayoutEffect`, `useRef`, `useMemo`), `React.createBinding`, and `FrostworkGui.MountReact`.
+
+---
+
 ## [1.17.1] - 2026-11-17
 
 ### Fixed & Hardened
-- **`Packages > Chrono > Server > Receiver` (`OnReceive` buffer bounds):** `OnReceive` now verifies `buffer.len(data) >= 4` before reading the 4-byte client tick header and before opening `debug.profilebegin("Receiver.OnReceive")`, and checks inside the packet loop that at least 3 header bytes plus `FULL_BYTES` (18) or `YAW_BYTES` (14) remain before calling `DeserializeEntityPacket`. Truncated or malformed buffers from a client are dropped cleanly without throwing out-of-bounds buffer read errors or leaving the profiler stack unbalanced.
+- **`Packages > Chrono > Server > Receiver` (`OnReceive` buffer bounds):** `OnReceive` now verifies `buffer.len(data) >= 4` before reading the 4-byte client tick header and before opening `debug.profilebegin("Receiver.OnReceive")`, and checks inside the packet loop that at least 3 header bytes plus `FULL_BYTES` (18) or `YAW_BYTES` (14) remain before calling `DeserializeEntityPacket`.
 - **`Packages > Chrono > Shared > Stats` & `Server > Player`:** `Stats` checks `REPLICATE_PERMISSIONS[plr.UserId]` before handling `DEBUGGER_OPENED`, stores boolean `true`/`nil` only, and clears `HasDebuggerOpened[plr.UserId]` on `PlayerRemoving`; `Player` validates `typeof(id) == "number"` (non-NaN) on `Death` and calls `deathRemote:FireAllClients(id)` only when the humanoid transitions to dead.
 - **`Services > MarketService` (`TestDevProduct` guard & `:HasReceipt`):** Gated the built-in `TestDevProduct` receipt handler behind `RunService:IsStudio()` and `pcall(Catalog.ResolveDeveloperProduct, "TestDevProduct")`, and added `MarketService:HasReceipt(player, purchaseId) -> boolean` to inspect `Server.ProcessedReceipts` without yielding.
-- **`Services > SettingsService`:** `_validate` rejects `NaN` and `±math.huge` on `Integer` settings (falling back to `Default`), `SettingsSet` checks `_definitions[key]` and `#valueJson <= 256` before `HttpService:JSONDecode`, pending `ProfileLoaded` listeners disconnect if the player leaves early, and per-player dictionaries use weak keys (`__mode = "k"`).
-- **`Services > PlayerDataService` & `InputService`:** `PlayerDataService._listenToReady` disconnects `ProfileLoaded` on early player leave and returns an idempotent `{ Disconnect }` handle; `InputService:Init()` supports multi-key `Bindings` arrays alongside `Binding`.
-- **Weak-Keyed Caches & Maid Teardown Hardening:** Converted per-player/per-instance dictionaries (`_ownsCache`, `_lastSeq`..`_lockConn`, `_sessions`..`_lastClientStepAt`, `_tracked`, `UseTimers`, `replicas`/`profiles` in `PlayerStateServer`) to weak keys (`__mode = "k"`), and tracked runtime tweens, Roact handles, timers, TopbarPlus icons, folder listeners, `Heartbeat`, and `watchdogThread` in `Maid` across `SeedSyncService`, `AIEngineService`, `PromptController`, `NotificationController`, `SettingsController`, and `AIEngineController`.
+- **`Services > SettingsService`:** `_validate` rejects `NaN` and `±math.huge` on `Integer` settings (falling back to `Default`), `SettingsSet` checks `_definitions[key]` and `#valueJson <= 256` before `HttpService:JSONDecode`, pending ready listeners disconnect if the player leaves early, and per-player dictionaries use weak keys (`__mode = "k"`).
+- **Weak-Keyed Caches & Maid Teardown Hardening:** Converted per-player/per-instance dictionaries to weak keys (`__mode = "k"`), supported multi-key `Bindings` arrays alongside `Binding` in `InputService:Init()`, and tracked runtime tweens, UI mount handles, timers, TopbarPlus icons, folder listeners, `Heartbeat`, and `watchdogThread` in `Maid` across `SeedSyncService`, `AIEngineService`, `PromptController`, `NotificationController`, `SettingsController`, and `AIEngineController`.
 - **Licensing & Docs:** Added Frostwork Productions proprietary `LICENSE` ("For Frostwork Productions usage only"), proprietary headers in core entrypoints and `FGFVersion`, and `docs/frostwork-codex.html`.
-- **`Frostwork Storage > PlayerReady` (early-leave leak fix & `PlayerReady.Wait`):** `PlayerReady.When(player, callback)` on the server now disconnects its `ProfileLoaded` listener if `player` leaves before their profile loads (closing a per-player connection leak when a player disconnects during DataStore load), and added `PlayerReady.Wait(player?) -> data?` on both server and client.
+- **`Frostwork Storage > PlayerReady`:** Server `PlayerReady.When(player, callback)` disconnects on early leave, and added `PlayerReady.Wait(player?) -> data?` on both server and client.
 - **`Packages > Registry` & `Frostwork Storage > RegistryUtil` (`TryGet` helpers):** Added `Registry:TryGet(target, caller?) -> Module?` (and `Lookup.TryGet`), `RegistryUtil:TryGetService(name)`, and `RegistryUtil:TryGetController(name)` for non-throwing optional module lookups.
 - **`Services > DeveloperPermissionsService`:** Tracked the `Players.PlayerAdded` connection in `:Init()` via `Registry:GetMaid(self)`.
 
@@ -19,7 +42,7 @@
 ## [1.17.0] - 2026-10-29
 
 ### Changed
-- **`Services > LeaderboardService`:** Replaced the Firebase HTTP backend with Roblox `OrderedDataStore` (`LB_{ActiveSeason}_{board}`). Added per-board `Scale` (default `1`), budget-gated batched `UpdateAsync` writes (`MaxWriteRetries = 5`), jittered initial `GetSortedAsync` reads (`RefreshInterval = 120`), and `LeaderboardService:GetStats()`. Removed `FirebaseUrl`, `AuthToken`, and `BasePath` from `LeaderboardService > Config`.
+- **`Services > LeaderboardService`:** Replaced the Firebase HTTP backend with Roblox `OrderedDataStore` (`LB_{ActiveSeason}_{board}`). Added per-board `Scale` (default `1`), budget-gated batched `UpdateAsync` writes (`MaxWriteRetries = 5`), jittered initial `GetSortedAsync` reads (`RefreshInterval = 120`), and `LeaderboardService:GetStats()`.
 
 ---
 
@@ -41,7 +64,6 @@
 
 ### Fixed & Hardened
 - **`Packages > ModelTools`:** Per-UserId activation rate limiting (`10/s`, max `30` tracked models) that persists across reconnects, plus optional `ModelTools.ActivationAuthorizer(player, model)` hook.
-- **`PlayerState > Internal > Shared > Remotes > GetOfflineDataRemote`:** Strips `ServerOnlyRoots` and `RuntimeNonPersistentRoots` from returned copies, and caps cross-server offline reads to 30 per minute.
 
 ---
 
@@ -49,7 +71,6 @@
 
 ### Fixed & Hardened
 - **`Packages > ModelTools`:** `ModelToolsActivationRequest` requires the `ModelTools_HasState` marker attribute stamped by `DeactivateModel`, and replaces the unbounded `PrimaryPart` wait with a bounded timeout.
-- **`PlayerState`:** `GetOfflineData` remote requires `PlayerStateConfig.Server.OfflineDataRemote.Authorize` to return `true`.
 
 ---
 
@@ -57,13 +78,6 @@
 
 ### Fixed & Hardened
 - **`Services > MarketService` & `MarketCatalog`:** Restricted client game-pass queries to IDs declared in `MarketCatalog`; added per-`PurchaseId` in-flight guard (`_inFlight`); protected `_recordReceipt` in `pcall` so a recording error still returns `PurchaseGranted` and logs a red error; stopped caching failed `UserOwnsGamePassAsync` calls as `false`; cached in-game pass purchases immediately on `PromptGamePassPurchaseFinished`; made receipt history pruning deterministic; validated catalog IDs as finite integers in `1..2^53-1`.
-
----
-
-## [1.16.1] - 2026-10-13
-
-### Fixed
-- **`PlayerState > PlayerStateServer`:** `SetPath`, `AddToArray`, `RemoveFromArray`, `UpdateArrayItem`, `SetInDict`, and `RemoveFromDict` now update `profile.Data` before firing Replica `OnChanged` callbacks (rolling back if the replica write fails), so `OnChanged` listeners reading `Get`/`GetPath` always see the new value.
 
 ---
 
@@ -91,7 +105,6 @@
 ## [1.12.0] - 2026-10-12
 
 ### Added & Fixed
-- **`PlayerState`:** Separate Studio DataStore (`_Studio` suffix when `StudioSaves = true`), automatic mock store in automated test runs (`__MCP_TestRunner`), `PlayerState.SetMigrator(fn)` before `Reconcile`, and re-arming of reopened lost-session profiles.
 - **`Services > ToolEquipService`:** Added `:SetLock(player, tool)` and `:GetLock(player)` with `ToolsLocked` player attribute mirror.
 
 ---
@@ -109,5 +122,4 @@
 ### Changed & Fixed
 - Rebuilt `ToolEquipService` and `ToolEquipController` around desired-state sequence numbers (`ToolEquip(toolName, seq)` / `ToolEquipState(held, seq)`).
 - Added `Frostwork Storage > PlayerReady` (`When`, `ForEach`, `IsReady`).
-- Enabled `AutoCloneTables = true` by default in `PlayerStateConfig`.
 - Fixed `Maid:Track(instance)` to call `:Destroy()`, and initialized `RegistryUtil` run context at module load time so `GetService` / `GetController` work during `Init`.

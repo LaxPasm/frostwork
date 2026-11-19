@@ -9,9 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Packages = ReplicatedStorage:WaitForChild("Frostwork Storage"):WaitForChild("Packages")
-local RoactFolder = Packages:WaitForChild("Roact")
-local Roact = require(RoactFolder)
-local Binding = require(RoactFolder:WaitForChild("Binding"))
+local React = require(Packages:WaitForChild("React"))
 
 local STRIPE_WIDTH = 18
 local SCROLL_SPEED = 22
@@ -24,7 +22,10 @@ local COVER_SCALE = 1.25
 local VIEWPORT_PADDING_STRIPES = 12
 local FADE_VISIBLE_EPSILON = 0.001
 
-export type FadeBinding = typeof(Roact.createBinding(0))
+export type FadeBinding = {
+	getValue: (self: FadeBinding) -> number,
+	map: <U>(self: FadeBinding, predicate: (number) -> U) -> any,
+}
 
 export type Props = {
 	fade: FadeBinding,
@@ -73,7 +74,7 @@ local function computeLayout(viewport: Vector2): Layout
 end
 
 local function buildTileStripes(
-	fade: FadeBinding,
+	mappedTransparency: any,
 	tileStripeCount: number,
 	fieldSize: number,
 	namePrefix: string
@@ -81,136 +82,161 @@ local function buildTileStripes(
 	local children: { [string]: any } = {}
 	for i = 0, tileStripeCount - 1 do
 		local isYellow = i % 2 == 0
-		children[`{namePrefix}{i}`] = Roact.createElement("Frame", {
+		local stripeName = `{namePrefix}{i}`
+		children[stripeName] = React.createElement("Frame", {
+			Name = stripeName,
 			Size = UDim2.fromOffset(STRIPE_WIDTH, fieldSize),
 			Position = UDim2.fromOffset(i * STRIPE_WIDTH, 0),
 			BackgroundColor3 = if isYellow then HAZARD_YELLOW else HAZARD_BLACK,
-			BackgroundTransparency = fade:map(stripeTransparency),
+			BackgroundTransparency = mappedTransparency,
 			BorderSizePixel = 0,
 		})
 	end
 	return children
 end
 
-local PromptHazardBars = Roact.Component:extend("PromptHazardBars")
+local function PromptHazardBars(props: Props)
+	local fade = props.fade
+	local clipRef = React.useRef(nil :: Frame?)
+	local contentRef = React.useRef(nil :: Frame?)
+	local scrollOffsetRef = React.useRef(0)
 
-function PromptHazardBars:init()
-	self._contentRef = Roact.createRef()
-	self._clipRef = Roact.createRef()
-	self._scrollConnection = nil :: RBXScriptConnection?
-	self._fadeDisconnect = nil :: (() -> ())?
-	self._sizeConnection = nil :: RBXScriptConnection?
-	self._scrollOffset = 0
-	self._layout = computeLayout(getFallbackViewport())
-end
+	local layout: Layout, setLayout = React.useState(function()
+		return computeLayout(getFallbackViewport())
+	end)
+	local layoutRef = React.useRef(layout)
+	layoutRef.current = layout
 
-function PromptHazardBars:_refreshLayout()
-	local clip = self._clipRef:getValue()
-	local viewport = if clip and clip.AbsoluteSize.X > 1 and clip.AbsoluteSize.Y > 1
-		then clip.AbsoluteSize
-		else getFallbackViewport()
+	React.useLayoutEffect(function(): (() -> ())?
+		local scrollConnection: RBXScriptConnection? = nil
+		local sizeConnection: RBXScriptConnection? = nil
+		local visibleConnection: RBXScriptConnection? = nil
+		local fadeDisconnect: (() -> ())? = nil
 
-	local layout = computeLayout(viewport)
-	if layout.fieldSize == self._layout.fieldSize and layout.tileWidth == self._layout.tileWidth then
-		return
-	end
+		local function refreshLayout()
+			local clip = clipRef.current
+			local viewport = if clip and clip.AbsoluteSize.X > 1 and clip.AbsoluteSize.Y > 1
+				then clip.AbsoluteSize
+				else getFallbackViewport()
 
-	self._layout = layout
-	self:setState({})
-end
-
-function PromptHazardBars:_stopScroll()
-	if self._scrollConnection then
-		self._scrollConnection:Disconnect()
-		self._scrollConnection = nil
-	end
-end
-
-function PromptHazardBars:_startScroll()
-	self:_stopScroll()
-
-	local content = self._contentRef:getValue()
-	if content == nil then
-		return
-	end
-
-	content.Position = UDim2.fromOffset(-self._scrollOffset, 0)
-
-	local tileWidth = self._layout.tileWidth
-	-- RenderStepped: active only while hazard bars are mounted (started in didMount/_syncScroll, stopped in willUnmount/_stopScroll).
-	self._scrollConnection = RunService.RenderStepped:Connect(function(dt: number)
-		local offset = self._scrollOffset + SCROLL_SPEED * dt
-		if offset >= tileWidth then
-			offset -= tileWidth * math.floor(offset / tileWidth)
+			local nextLayout = computeLayout(viewport)
+			local cur = layoutRef.current
+			if nextLayout.fieldSize == cur.fieldSize and nextLayout.tileWidth == cur.tileWidth then
+				return
+			end
+			layoutRef.current = nextLayout
+			setLayout(nextLayout)
 		end
-		self._scrollOffset = offset
-		content.Position = UDim2.fromOffset(-offset, 0)
-	end)
-end
 
-function PromptHazardBars:_syncScroll(fade: number)
-	if fade > FADE_VISIBLE_EPSILON then
-		self:_startScroll()
-	else
-		self:_stopScroll()
-	end
-end
+		local function stopScroll()
+			if scrollConnection then
+				scrollConnection:Disconnect()
+				scrollConnection = nil
+			end
+		end
 
-function PromptHazardBars:didMount()
-	local fade = self.props.fade
-	self:_refreshLayout()
+		local function startScroll()
+			if scrollConnection then
+				return
+			end
+			local content = contentRef.current
+			if content == nil then
+				return
+			end
 
-	local clip = self._clipRef:getValue()
-	if clip then
-		self._sizeConnection = clip:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-			self:_refreshLayout()
-		end)
-	end
+			content.Position = UDim2.fromOffset(-scrollOffsetRef.current, 0)
 
-	self:_syncScroll(fade:getValue())
+			local stepSignal = if RunService:IsClient() then RunService.RenderStepped else RunService.Heartbeat
+			scrollConnection = stepSignal:Connect(function(dt: number)
+				local currentContent = contentRef.current
+				if currentContent == nil then
+					return
+				end
+				local tileWidth = layoutRef.current.tileWidth
+				local offset = scrollOffsetRef.current + SCROLL_SPEED * dt
+				if tileWidth > 0 and offset >= tileWidth then
+					offset -= tileWidth * math.floor(offset / tileWidth)
+				end
+				scrollOffsetRef.current = offset
+				currentContent.Position = UDim2.fromOffset(-offset, 0)
+			end)
+		end
 
-	self._fadeDisconnect = Binding.subscribe(fade, function(amount: number)
-		self:_syncScroll(amount)
-	end)
-end
+		local function syncScroll(amount: number)
+			if amount > FADE_VISIBLE_EPSILON then
+				startScroll()
+			else
+				stopScroll()
+			end
+		end
 
-function PromptHazardBars:willUnmount()
-	local disconnect = self._fadeDisconnect
-	if disconnect then
-		disconnect()
-		self._fadeDisconnect = nil
-	end
+		refreshLayout()
 
-	if self._sizeConnection then
-		self._sizeConnection:Disconnect()
-		self._sizeConnection = nil
-	end
+		local clip = clipRef.current
+		if clip then
+			sizeConnection = clip:GetPropertyChangedSignal("AbsoluteSize"):Connect(refreshLayout)
+		end
 
-	self:_stopScroll()
-end
+		syncScroll(fade:getValue())
 
-function PromptHazardBars:render()
-	local fade = self.props.fade
-	local layout = self._layout
+		local rawReact: { [string]: any } = React :: any
+		local subscribeFn = rawReact.__subscribeToBinding
+		if type(subscribeFn) == "function" then
+			local sub: (any, (number) -> ()) -> (() -> ()) = subscribeFn
+			fadeDisconnect = sub(fade, function(amount: number)
+				syncScroll(amount)
+			end)
+		elseif clip then
+			visibleConnection = clip:GetPropertyChangedSignal("Visible"):Connect(function()
+				syncScroll(if clip.Visible then 1 else 0)
+			end)
+		end
+
+		return function()
+			local disconnect = fadeDisconnect
+			if disconnect then
+				fadeDisconnect = nil
+				disconnect()
+			end
+			local visConn = visibleConnection
+			if visConn then
+				visibleConnection = nil
+				visConn:Disconnect()
+			end
+			local szConn = sizeConnection
+			if szConn then
+				sizeConnection = nil
+				szConn:Disconnect()
+			end
+			stopScroll()
+		end
+	end, { fade })
+
 	local fieldSize = layout.fieldSize
 	local tileWidth = layout.tileWidth
 	local tileStripeCount = layout.tileStripeCount
 
 	local stripesWidth = math.max(tileWidth * 2, fieldSize)
+	local mappedTransparency = React.useMemo(function()
+		return fade:map(stripeTransparency)
+	end, { fade })
+	local mappedVisible = React.useMemo(function()
+		return fade:map(function(amount: number)
+			return amount > FADE_VISIBLE_EPSILON
+		end)
+	end, { fade })
 
-	return Roact.createElement("Frame", {
+	return React.createElement("Frame", {
 		Name = "HazardBarsClip",
 		Size = UDim2.fromScale(1, 1),
 		BackgroundTransparency = 1,
 		ClipsDescendants = true,
-		Visible = fade:map(function(amount: number)
-			return amount > FADE_VISIBLE_EPSILON
-		end),
+		Visible = mappedVisible,
 		ZIndex = 11,
 		BorderSizePixel = 0,
-		[Roact.Ref] = self._clipRef,
+		ref = clipRef,
 	}, {
-		Stripes = Roact.createElement("Frame", {
+		Stripes = React.createElement("Frame", {
 			Name = "HazardStripes",
 			Size = UDim2.fromOffset(stripesWidth, fieldSize),
 			Position = UDim2.fromScale(0.5, 0.5),
@@ -218,23 +244,23 @@ function PromptHazardBars:render()
 			BackgroundTransparency = 1,
 			Rotation = ROTATION,
 		}, {
-			Content = Roact.createElement("Frame", {
+			Content = React.createElement("Frame", {
 				Name = "HazardContent",
 				Size = UDim2.fromOffset(stripesWidth, fieldSize),
 				BackgroundTransparency = 1,
-				[Roact.Ref] = self._contentRef,
+				ref = contentRef,
 			}, {
-				TileA = Roact.createElement("Frame", {
+				TileA = React.createElement("Frame", {
 					Name = "TileA",
 					Size = UDim2.fromOffset(tileWidth, fieldSize),
 					BackgroundTransparency = 1,
-				}, buildTileStripes(fade, tileStripeCount, fieldSize, "A")),
-				TileB = Roact.createElement("Frame", {
+				}, buildTileStripes(mappedTransparency, tileStripeCount, fieldSize, "A")),
+				TileB = React.createElement("Frame", {
 					Name = "TileB",
 					Size = UDim2.fromOffset(tileWidth, fieldSize),
 					Position = UDim2.fromOffset(tileWidth, 0),
 					BackgroundTransparency = 1,
-				}, buildTileStripes(fade, tileStripeCount, fieldSize, "B")),
+				}, buildTileStripes(mappedTransparency, tileStripeCount, fieldSize, "B")),
 			}),
 		}),
 	})

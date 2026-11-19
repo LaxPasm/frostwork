@@ -137,6 +137,11 @@ RunService.Heartbeat:ConnectParallel(function()
 
 		-- fast despawn path
 		if HasTag(CollectionService, npc, Tags.Despawning) then
+			local class = npc:GetAttribute("Class")
+			local despawnBhv = class and LoadedBehaviors[class]
+			if despawnBhv then
+				despawnBhv:WipePathfindingData(npc, false)
+			end
 			npc:Destroy()
 			continue
 		end

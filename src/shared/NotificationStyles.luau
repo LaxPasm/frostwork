@@ -4,8 +4,7 @@
 	====================================================================
 	Client-side notification styling and theming framework.
 
-	Each style is a "dresser" function that receives the base toast props
-	and returns a modified render function + extra children.
+	Each style defines the visual palette and optional particle effect for toasts.
 
 	Usage — register a style:
 		local Styles = require(...NotificationStyles)
@@ -20,7 +19,7 @@
 				ColorSequenceKeypoint.new(1, Color3.fromRGB(22, 18, 10)),
 			}),
 			ExtraChildren = function(opacity) return {
-				Shimmer = Roact.createElement("Frame", { ... }),
+				Shimmer = React.createElement("Frame", { ... }),
 			} end,
 		})
 
@@ -34,10 +33,6 @@
 
 	Built-in styles: "default", "gold", "rainbow", "glass", "dark"
 --]]
-
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Packages = ReplicatedStorage:WaitForChild("Frostwork Storage"):WaitForChild("Packages")
-local Roact = require(Packages:WaitForChild("Roact"))
 
 export type StyleDef = {
 	BackgroundColor3: Color3,

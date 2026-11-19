@@ -7,13 +7,16 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Packages = ReplicatedStorage:WaitForChild("Frostwork Storage"):WaitForChild("Packages")
 local UIComponents = ReplicatedStorage:WaitForChild("Frostwork Storage"):WaitForChild("Components"):WaitForChild("UIComponents")
-local Roact = require(Packages:WaitForChild("Roact"))
+local React = require(Packages:WaitForChild("React"))
 local PromptHazardBars = require(UIComponents:WaitForChild("PromptHazardBars"))
 
 local DIM_TRANSPARENCY = 0.5
 local HIDDEN_TRANSPARENCY = 1
 
-export type FadeBinding = typeof(Roact.createBinding(0))
+export type FadeBinding = {
+	getValue: (self: FadeBinding) -> number,
+	map: <U>(self: FadeBinding, predicate: (number) -> U) -> any,
+}
 
 export type Props = {
 	fade: FadeBinding,
@@ -26,7 +29,7 @@ end
 local function PromptBackground(props: Props)
 	local fade = props.fade
 
-	return Roact.createElement("Frame", {
+	return React.createElement("Frame", {
 		Name = "PromptBackground",
 		Size = UDim2.fromScale(1, 1),
 		Position = UDim2.fromScale(0, 0),
@@ -37,7 +40,7 @@ local function PromptBackground(props: Props)
 			return amount > 0
 		end),
 	}, {
-		Dim = Roact.createElement("Frame", {
+		Dim = React.createElement("Frame", {
 			Name = "Dim",
 			Size = UDim2.fromScale(1, 1),
 			BackgroundColor3 = Color3.new(0, 0, 0),
@@ -46,7 +49,7 @@ local function PromptBackground(props: Props)
 			BorderSizePixel = 0,
 			Active = false,
 		}),
-		HazardBars = Roact.createElement(PromptHazardBars, {
+		HazardBars = React.createElement(PromptHazardBars, {
 			fade = fade,
 		}),
 	})

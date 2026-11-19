@@ -107,7 +107,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local FrostworkStorage = ReplicatedStorage:WaitForChild("Frostwork Storage")
-local PlayerState = require(FrostworkStorage:WaitForChild("PlayerState"):WaitForChild("PlayerStateServer"))
+local PlayerData = require(FrostworkStorage:WaitForChild("PlayerData"))
 
 export type StepRecord = {
 	step: number,
@@ -132,7 +132,7 @@ export type CheckContext = {
 
 	--[[ Has this player already recorded `stepName`? For a repeatable funnel
 	     that means "in the current session"; for onboarding it means "ever",
-	     read through the persisted PlayerState record. ]]
+	     read through the persisted PlayerData record. ]]
 	hasLoggedStep: (stepName: string) -> boolean,
 
 	-- Seconds since this player joined THIS server.
@@ -298,41 +298,41 @@ function Builtin.CharacterAlive(): CheckFunction
 	end
 end
 
---[[ PlayerStateEquals — gate on authoritative saved data, e.g. requiring
+--[[ PlayerDataEquals — gate on authoritative saved data, e.g. requiring
      a tutorial-finished flag before a step that follows it, or a purchased flag
      before a step that only owners can reach.
 
      Reads the SERVER's copy, so a client cannot influence the answer. ]]
-function Builtin.PlayerStateEquals(path: string, expected: any): CheckFunction
-	assert(typeof(path) == "string" and #path > 0, "PlayerStateEquals needs a PlayerState path")
+function Builtin.PlayerDataEquals(path: string, expected: any): CheckFunction
+	assert(typeof(path) == "string" and #path > 0, "PlayerDataEquals needs a PlayerData path")
 
 	return function(context: CheckContext): (boolean, string?)
-		if not PlayerState.IsPlayerDataReady(context.player) then
+		if not PlayerData.IsReady(context.player) then
 			return false, "player data not loaded"
 		end
 
-		local value = PlayerState.GetPath(context.player, path)
+		local value = PlayerData.GetPath(context.player, path)
 		if value == expected then
 			return true
 		end
-		return false, ("PlayerState '%s' is %s, expected %s"):format(path, tostring(value), tostring(expected))
+		return false, ("PlayerData '%s' is %s, expected %s"):format(path, tostring(value), tostring(expected))
 	end
 end
 
---[[ PlayerStateTruthy — the common case of the above: the path holds anything
+--[[ PlayerDataTruthy — the common case of the above: the path holds anything
      other than nil or false. ]]
-function Builtin.PlayerStateTruthy(path: string): CheckFunction
-	assert(typeof(path) == "string" and #path > 0, "PlayerStateTruthy needs a PlayerState path")
+function Builtin.PlayerDataTruthy(path: string): CheckFunction
+	assert(typeof(path) == "string" and #path > 0, "PlayerDataTruthy needs a PlayerData path")
 
 	return function(context: CheckContext): (boolean, string?)
-		if not PlayerState.IsPlayerDataReady(context.player) then
+		if not PlayerData.IsReady(context.player) then
 			return false, "player data not loaded"
 		end
 
-		if PlayerState.GetPath(context.player, path) then
+		if PlayerData.GetPath(context.player, path) then
 			return true
 		end
-		return false, ("PlayerState '%s' is not set"):format(path)
+		return false, ("PlayerData '%s' is not set"):format(path)
 	end
 end
 

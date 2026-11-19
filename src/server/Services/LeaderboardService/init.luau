@@ -4,7 +4,7 @@
 
 	BACKEND (FGF 1.17.0): one Roblox OrderedDataStore per board, named "LB_{ActiveSeason}_{board}" (for example "LB_S1_Speed"),
 	key = tostring(UserId), value = the player's score as a whole number. Until 1.16.8 it was a Firebase Realtime Database over
-	HTTP (ServerPackages > RobaseWrapper, which nothing uses any more). WHY THE SWAP (owner-approved, 2026-10-29): every refresh
+	HTTP (which nothing uses any more). WHY THE SWAP (owner-approved, 2026-10-29): every refresh
 	downloaded the WHOLE board, every player's score, on every server every 60 s, and sorted it in Luau; at 20,000 players that
 	is past a free Firebase plan's download cap within hours. An ordered data store sorts on Roblox's side and hands back only
 	the top rows, so a read costs the same however big the board gets, and there is no URL, token or HTTP to set up.
@@ -88,7 +88,7 @@ local LeaderboardService = {
 local MAX_PAGE_SIZE = 100
 local MAX_STORE_NAME = 50
 local MAX_STORED_VALUE = 9007199254740991
--- Budget left untouched for everything else on this server that uses ordered data stores (PlayerState's own leaderboards, game
+-- Budget left untouched for everything else on this server that uses ordered data stores (Scribe leaderboards, game
 -- code): a flush stops while the SetIncrementSortedAsync budget is at or under WRITE_BUDGET_RESERVE, and a read is skipped while
 -- the GetSortedAsync budget is at or under READ_BUDGET_RESERVE.
 local WRITE_BUDGET_RESERVE = 5

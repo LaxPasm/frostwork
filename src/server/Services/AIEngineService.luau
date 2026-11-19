@@ -165,6 +165,9 @@ function AIEngineService:Setup()
 	if not ST_Registry:GetSharedTable(AIEngine.Keys.Agents) then
 		ST_Registry:SetSharedTable(AIEngine.Keys.Agents, SharedTable.new())
 	end
+	if not ST_Registry:GetSharedTable(AIEngine.Keys.Factions) then
+		ST_Registry:SetSharedTable(AIEngine.Keys.Factions, SharedTable.new())
+	end
 end
 
 function AIEngineService:Init(registry: any, _path: string)
@@ -274,15 +277,33 @@ function AIEngineService:Start()
 		maid:Track(hbConn)
 	end
 end
+local _charDescConns: { [Player]: RBXScriptConnection } = setmetatable({}, { __mode = "k" }) :: any
+
 -- FGF player hook: every character joins AIPlayer, including parts added later (accessories, tools).
-function AIEngineService:OnCharacterAdded(_player: Player, character: Model)
+function AIEngineService:OnCharacterAdded(player: Player, character: Model)
 	if not self._running then
 		return
 	end
+	local prev = _charDescConns[player]
+	if prev then
+		prev:Disconnect()
+		_charDescConns[player] = nil
+	end
 	setCharacterGroup(character)
-	character.DescendantAdded:Connect(function(desc)
+	local conn: RBXScriptConnection?
+	conn = character.DescendantAdded:Connect(function(desc)
 		if desc:IsA("BasePart") then
 			desc.CollisionGroup = AIEngine.CollisionGroups.Player
+		end
+	end)
+	_charDescConns[player] = conn :: RBXScriptConnection
+	character.AncestryChanged:Connect(function(_, parent)
+		if not parent and conn then
+			conn:Disconnect()
+			if _charDescConns[player] == conn then
+				_charDescConns[player] = nil
+			end
+			conn = nil
 		end
 	end)
 end

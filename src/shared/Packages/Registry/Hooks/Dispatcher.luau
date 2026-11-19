@@ -39,7 +39,12 @@ function Dispatcher.Connect(self: Dispatcher, event: string, callback: Callback)
 	end
 	bucket[#bucket + 1] = callback
 
+	local disconnected = false
 	return function()
+		if disconnected then
+			return
+		end
+		disconnected = true
 		for i = 1, #bucket do
 			if bucket[i] == callback then
 				table.remove(bucket, i)
@@ -59,12 +64,13 @@ end
 ]]
 function Dispatcher.Fire(self: Dispatcher, event: string, ...: any)
 	local bucket = self.listeners[event]
-	if bucket == nil then
+	if bucket == nil or #bucket == 0 then
 		return
 	end
 
-	for i = 1, #bucket do
-		bucket[i](...)
+	local snap = table.clone(bucket)
+	for i = 1, #snap do
+		snap[i](...)
 	end
 end
 

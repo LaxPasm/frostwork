@@ -19,7 +19,7 @@
 
 	The step must be marked `ClientTriggerable = true` in the AnalyticsService
 	Config child AND pass that step's server-side sanity chain (ordering,
-	cooldown, time in server, live PlayerState). The server resolves the step
+	cooldown, time in server, live PlayerData). The server resolves the step
 	NUMBER from that Config - this side never sends one.
 
 	SO A `true` FROM THESE METHODS MEANS "SENT", NOT "COUNTED". The server may
@@ -45,7 +45,7 @@ local ONBOARDING_FUNNEL_KEY = ""
 --[[ Local de-bounce, per (funnel, step) pair.
 
      Not a security measure - the server has its own gate and QuickNet has its
-     own rate limit. This is here because a step fired from a Roact render or a
+     own rate limit. This is here because a step fired from a React render or a
      MouseEnter would otherwise burn the experience-wide analytics budget on
      events Roblox discards anyway (only the first instance of a step in a
      funnel session counts). ]]

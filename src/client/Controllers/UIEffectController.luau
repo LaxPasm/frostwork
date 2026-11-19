@@ -50,7 +50,7 @@ local RunService = game:GetService("RunService")
 local FrostworkStorage = ReplicatedStorage:WaitForChild("Frostwork Storage")
 local Maid = require(FrostworkStorage.Packages.Maid)
 --[[ No IrisDebugSuite require: the "Effects" tool section was removed
-     2026-09-30 by design. _renderDebug below is its orphaned renderer
+     2026-09-30 at Ethan's request. _renderDebug below is its orphaned renderer
      and is dead for the same reason - it is left in place rather than deleted
      because this is framework code someone else may be mid-edit on. ]]
 

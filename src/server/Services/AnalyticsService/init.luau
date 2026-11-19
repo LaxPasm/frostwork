@@ -64,7 +64,7 @@
 
 	  GATE 2, the sanity chain: server-side predicates that judge whether this
 	  particular claim is plausible right now - ordering, cooldown, time in
-	  server, live PlayerState. See the SanityChecks child module, which
+	  server, live PlayerData. See the SanityChecks child module, which
 	  explains why the allowlist alone is not enough (short version: Roblox
 	  auto-completes steps 1..N-1, so a client able to claim the LAST step of a
 	  funnel forges the WHOLE funnel in one call).
@@ -92,7 +92,7 @@
 		Analytics:LogFunnelStep(player, "Shop", "PurchaseCompleted")
 		Analytics:EndFunnel(player, "Shop")
 
-		-- onboarding (one-time per player, persisted in PlayerState)
+		-- onboarding (one-time per player, persisted in PlayerData)
 		Analytics:LogOnboardingStep(player, "TutorialCompleted")
 
 		-- progression
@@ -105,7 +105,7 @@
 		local SanityChecks = require(<...>.AnalyticsService.SanityChecks)
 		SanityChecks.Register("HasItemInBag", function()
 			return function(ctx)
-				local bag = PlayerState.GetPath(ctx.player, "Bag")
+				local bag = PlayerData.GetPath(ctx.player, "Bag")
 				if bag and #bag > 0 then return true end
 				return false, "nothing in the bag"
 			end
@@ -123,7 +123,7 @@ local Packages = FrostworkStorage:WaitForChild("Packages")
 local Registry = require(Packages:WaitForChild("Registry"))
 local Signal = require(Packages:WaitForChild("Signal"))
 
-local PlayerState = require(FrostworkStorage:WaitForChild("PlayerState"):WaitForChild("PlayerStateServer"))
+local PlayerData = require(FrostworkStorage:WaitForChild("PlayerData"))
 local NetworkBridge = require(FrostworkStorage:WaitForChild("NetworkBridge"))
 
 local Config = require(script:WaitForChild("Config"))
@@ -194,12 +194,9 @@ local SOFT_MAX_CUSTOM_EVENT_NAMES = 100
      string is not a legal funnel name, so it cannot collide with a real one. ]]
 local ONBOARDING_FUNNEL_KEY = ""
 
---[[ Server-only root: never replicates (PlayerStateConfig.ServerOnlyRoots), so
-     a client cannot read which onboarding steps it has already burned. Missing
-     intermediate tables are created by DataUtils.SetNestedValue, and
-     CleanExtraFields is false, so this survives without a DefaultData entry -
-     but DefaultData declares it anyway so the shape is documented in one place. ]]
-local ONBOARDING_STATE_PATH = "Server.Analytics.Onboarding"
+--[[ Server-only root: never replicates (Scribe.ServerOnly), so a client cannot
+     read which onboarding steps it has already burned. PlayerDataConfig
+     declares Server.Analytics.Onboarding so the shape is in one place. ]]
 
 --[[ A refused client step warns at most this many times per step per server.
      Someone probing the remote would otherwise flood the log, which both hides
@@ -236,9 +233,8 @@ end
 local AnalyticsService = {
 	Category = "Services",
 
-	--[[ 190: below PlayerDataService (200) because onboarding de-duplication
-	     reads PlayerState, above everything that might want to report during
-	     its own :Start(). ]]
+	--[[ 190: onboarding de-duplication reads PlayerData (Scribe), above
+	     services that might want to report during their own :Start(). ]]
 	Priority = 190,
 
 	--[[ The check library, re-exported so game code can reach it without
@@ -511,9 +507,8 @@ local function _isValidStepName(name: any): boolean
 		return false
 	end
 
-	--[[ Step names double as PlayerState path segments for onboarding
-	     persistence, and PlayerState splits paths on ".", so a dotted name
-	     would silently write to the wrong place. ]]
+	--[[ Step names double as dot-path segments for onboarding persistence, so a
+	     dotted name would address a nested path instead of a flat step key. ]]
 	return string.find(name :: string, ".", 1, true) == nil
 end
 
@@ -898,11 +893,12 @@ function AnalyticsService:HasCompletedOnboardingStep(player: Player, stepName: s
 		return cache[stepName] == true
 	end
 
-	if not PlayerState.IsPlayerDataReady(player) then
+	local data = PlayerData.TryGet(player)
+	if not data then
 		return false
 	end
 
-	local stored = PlayerState.GetPath(player, ONBOARDING_STATE_PATH)
+	local stored = data.Server.Analytics.Onboarding.Get()
 	local resolved: { [string]: boolean } = {}
 	if typeof(stored) == "table" then
 		for key, value in pairs(stored :: { [string]: any }) do
@@ -954,8 +950,9 @@ function AnalyticsService:LogOnboardingStep(player: Player, stepName: string, cu
 			cache[stepName] = true
 		end
 
-		if PlayerState.IsPlayerDataReady(player) then
-			PlayerState.SetPath(player, ONBOARDING_STATE_PATH .. "." .. stepName, true)
+		local data = PlayerData.TryGet(player)
+		if data then
+			data.Server.Analytics.Onboarding.Child(stepName).Set(true)
 		else
 			_verbose(("onboarding step '%s' for %s was sent but not persisted (profile not ready)")
 				:format(stepName, player.Name))
@@ -1432,12 +1429,13 @@ end
 function AnalyticsService:Start()
 	local maid = Registry:GetMaid(self)
 
-	local function primeOnboardingCache(player: Player)
+	local function primeOnboardingCache(player: Player, data: any?)
 		if not player:IsDescendantOf(Players) then
 			return
 		end
 
-		local stored = PlayerState.GetPath(player, ONBOARDING_STATE_PATH)
+		local tree = data or PlayerData.TryGet(player)
+		local stored = if tree then tree.Server.Analytics.Onboarding.Get() else nil
 		local resolved: { [string]: boolean } = {}
 		if typeof(stored) == "table" then
 			for key, value in pairs(stored :: { [string]: any }) do
@@ -1450,12 +1448,9 @@ function AnalyticsService:Start()
 
 	for _, player in ipairs(Players:GetPlayers()) do
 		_joinTimes[player] = os.clock()
-		if PlayerState.IsPlayerDataReady(player) then
-			task.spawn(primeOnboardingCache, player)
-		end
 	end
 
-	maid:Track(PlayerState.ProfileLoaded:Connect(primeOnboardingCache))
+	maid:Track(PlayerData.OnPlayerReady(primeOnboardingCache))
 
 	maid:Track(Players.PlayerAdded:Connect(function(player)
 		_joinTimes[player] = os.clock()
