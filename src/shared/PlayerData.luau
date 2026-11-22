@@ -138,7 +138,12 @@ if type(cfg.PlainTemplateOverride) == "table" then
 end
 local frozenPlainTemplate = deepFreeze(plainTemplate)
 
-local initFailedPlayers: { [Player]: string } = setmetatable({}, { __mode = "k" }) :: any
+local initFailedPlayers: { [Player]: string } = {}
+if isRunningServer then
+	Players.PlayerRemoving:Connect(function(leaving: Player)
+		initFailedPlayers[leaving] = nil
+	end)
+end
 local initListeners: { any } = {}
 local leavingListeners: { any } = {}
 
@@ -448,8 +453,9 @@ function PlayerData.OnPlayerReady(callback: (player: Player, tree: any) -> ()): 
 		return noopConnection()
 	end
 
-	local firedFor: { [Player]: boolean } = setmetatable({}, { __mode = "k" }) :: any
+	local firedFor: { [Player]: boolean } = {}
 	local playerAddedConn: RBXScriptConnection? = nil
+	local playerRemovingConn: RBXScriptConnection? = nil
 	local conn: any
 	conn = {
 		Connected = true,
@@ -462,6 +468,11 @@ function PlayerData.OnPlayerReady(callback: (player: Player, tree: any) -> ()): 
 				playerAddedConn:Disconnect()
 				playerAddedConn = nil
 			end
+			if playerRemovingConn then
+				playerRemovingConn:Disconnect()
+				playerRemovingConn = nil
+			end
+			table.clear(firedFor)
 		end,
 	}
 
@@ -479,13 +490,16 @@ function PlayerData.OnPlayerReady(callback: (player: Player, tree: any) -> ()): 
 		end
 		task.spawn(function()
 			local tree = PlayerData.WaitForData(p)
-			if conn.Connected and not firedFor[p] and tree ~= nil and PlayerData.IsReady(p) then
+			if conn.Connected and not firedFor[p] and tree ~= nil and PlayerData.IsReady(p) and p.Parent == Players then
 				firedFor[p] = true
 				callback(p, tree)
 			end
 		end)
 	end
 
+	playerRemovingConn = Players.PlayerRemoving:Connect(function(leaving: Player)
+		firedFor[leaving] = nil
+	end)
 	playerAddedConn = Players.PlayerAdded:Connect(watchPlayer)
 	for _, p in ipairs(Players:GetPlayers()) do
 		watchPlayer(p)

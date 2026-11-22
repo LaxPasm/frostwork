@@ -59,7 +59,7 @@ local MarketService = {
 	_inFlight = {} :: { [string]: Player }, -- PurchaseIds whose handler is running right now, and who bought them
 }
 
-local _ownsCache: { [Player]: { [number]: { owns: boolean, at: number } } } = setmetatable({}, { __mode = "k" }) :: any
+local _ownsCache: { [Player]: { [number]: { owns: boolean, at: number } } } = {}
 local _catalogPasses: { [number]: boolean } = {} -- the game pass ids in MarketCatalog, filled once in Start
 
 function MarketService:RegisterProductReceiptHandler(productId: number, handler: ProductReceiptHandler)

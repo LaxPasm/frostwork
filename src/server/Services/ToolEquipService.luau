@@ -70,14 +70,14 @@ type Request = { name: string, seq: number }
 local MAX_NAME_LEN = 50
 local SEQ_SPACE = 65536
 local LOCK_ATTRIBUTE = "ToolsLocked"
-local _lastSeq: { [Player]: number } = setmetatable({}, { __mode = "k" }) :: any -- newest seq received
-local _appliedSeq: { [Player]: number } = setmetatable({}, { __mode = "k" }) :: any -- newest seq applied
-local _pending: { [Player]: Request } = setmetatable({}, { __mode = "k" }) :: any -- newest request waiting for PreSimulation
-local _told: { [Player]: string } = setmetatable({}, { __mode = "k" }) :: any -- the held tool the client was last told about
-local _checkQueued: { [Player]: boolean } = setmetatable({}, { __mode = "k" }) :: any
-local _lock: { [Player]: Tool } = setmetatable({}, { __mode = "k" }) :: any -- the only tool a locked player may hold
-local _lockConn: { [Player]: RBXScriptConnection } = setmetatable({}, { __mode = "k" }) :: any
-local _charConns: { [Player]: { RBXScriptConnection } } = setmetatable({}, { __mode = "k" }) :: any
+local _lastSeq: { [Player]: number } = {} -- newest seq received
+local _appliedSeq: { [Player]: number } = {} -- newest seq applied
+local _pending: { [Player]: Request } = {} -- newest request waiting for PreSimulation
+local _told: { [Player]: string } = {} -- the held tool the client was last told about
+local _checkQueued: { [Player]: boolean } = {}
+local _lock: { [Player]: Tool } = {} -- the only tool a locked player may hold
+local _lockConn: { [Player]: RBXScriptConnection } = {}
+local _charConns: { [Player]: { RBXScriptConnection } } = {}
 
 -- Is `a` newer than `b` in a wrapping 16-bit counter?
 local function isNewer(a: number, b: number): boolean

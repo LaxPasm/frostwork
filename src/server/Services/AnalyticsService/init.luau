@@ -269,12 +269,12 @@ local _onboardingClientSteps: { [string]: { CheckFunction } } = {}
 local _currencies: { [string]: boolean } = {}
 local _currencyCount = 0
 
-local _sessions: { [Player]: { [string]: FunnelSession } } = setmetatable({}, { __mode = "k" }) :: any
-local _onboardingCache: { [Player]: { [string]: boolean } } = setmetatable({}, { __mode = "k" }) :: any
+local _sessions: { [Player]: { [string]: FunnelSession } } = {}
+local _onboardingCache: { [Player]: { [string]: boolean } } = {}
 
 -- Sanity-check bookkeeping
-local _joinTimes: { [Player]: number } = setmetatable({}, { __mode = "k" }) :: any
-local _lastClientStepAt: { [Player]: { [string]: number } } = setmetatable({}, { __mode = "k" }) :: any
+local _joinTimes: { [Player]: number } = {}
+local _lastClientStepAt: { [Player]: { [string]: number } } = {}
 local _blockWarnings: { [string]: number } = {}
 
 local _customEventNames: { [string]: boolean } = {}

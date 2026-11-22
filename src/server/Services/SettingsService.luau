@@ -42,10 +42,10 @@ local SettingsService = {
 -- // Internal state
 local _definitions: { [string]: SettingDefinition } = {}
 local _presets: { [string]: PresetValues } = {}
-local _playerSettings: { [Player]: { [string]: any } } = setmetatable({}, { __mode = "k" }) :: any
-local _changeSignals: { [Player]: { [string]: any } } = setmetatable({}, { __mode = "k" }) :: any
-local _anyChangeSignals: { [Player]: any } = setmetatable({}, { __mode = "k" }) :: any
-local _settingDisconnects: { [Player]: () -> () } = setmetatable({}, { __mode = "k" }) :: any
+local _playerSettings: { [Player]: { [string]: any } } = {}
+local _changeSignals: { [Player]: { [string]: any } } = {}
+local _anyChangeSignals: { [Player]: any } = {}
+local _settingDisconnects: { [Player]: () -> () } = {}
 
 -- // Validation
 

@@ -131,7 +131,7 @@ local _stats = {
 	SubmitsSkipped = 0, -- SubmitScore values no better than what this server already knew (nothing to write)
 }
 local REQUEST_COOLDOWN = 10 -- seconds between two answered LeaderboardRequests from one player (2026-10-29)
-local _lastRequestAt: {[Player]: number} = setmetatable({}, { __mode = "k" }) :: any -- player -> os.clock() of their last answered request
+local _lastRequestAt: {[Player]: number} = {} -- player -> os.clock() of their last answered request
 
 local function DeepCopyTable<T>(source: T): T
 	if typeof(source) ~= "table" then
@@ -697,6 +697,10 @@ function LeaderboardService:Start()
 	end
 
 	game:BindToClose(FlushOnClose)
+
+	maid:Track(Players.PlayerRemoving:Connect(function(player: Player)
+		_lastRequestAt[player] = nil
+	end))
 
 	maid:Track(NetworkBridge.LeaderboardRequest.OnServerEvent:Connect(function(player: Player, leaderboardName: string)
 		if typeof(leaderboardName) ~= "string" then

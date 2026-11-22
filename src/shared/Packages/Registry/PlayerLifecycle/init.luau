@@ -56,7 +56,7 @@ function PlayerLifecycle.Wire(state)
 
 	local maid = Maid.New()
 	state.LifecycleMaid = maid
-	local characterConns: { [Player]: RBXScriptConnection } = setmetatable({}, { __mode = "k" }) :: any
+	local characterConns: { [Player]: RBXScriptConnection } = {}
 
 	local function hookCharacter(player: Player)
 		local prev = characterConns[player]
